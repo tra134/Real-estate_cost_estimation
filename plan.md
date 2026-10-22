@@ -1,3 +1,5 @@
+
+
 # 🏠 DaNang Property Price Predictor — Project Plan
 
 > Web dự đoán giá bất động sản Đà Nẵng: pipeline tự động (crawl → data lake → clean → train → predict → serve), RAG tư vấn theo ngân sách, deploy cloud.
@@ -566,3 +568,10 @@ Dùng **OIDC** giữa GitHub ↔ AWS (không lưu access key dài hạn), cache 
 - [ ] Setup pre-commit + CI cơ bản (lint + test)
 - [ ] Khởi tạo MLflow local
 - [ ] Viết ADR đầu tiên: *"Vì sao FastAPI + pgvector + Medallion"*
+
+
+
+
+
+# Reference
+- References: https://hackmd.io/@jjleeblogger/S1bNfUkjR
