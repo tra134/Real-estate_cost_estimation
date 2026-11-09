@@ -1,0 +1,9 @@
+[Unit]
+Description=Count new Da Nang listings per source
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Desktop/Real-estate_cost_estimation
+ExecStart=%h/Desktop/Real-estate_cost_estimation/.venv/bin/dn count
