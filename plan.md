@@ -8,6 +8,40 @@
 
 ---
 
+## Current status and next steps (start here)
+
+**For any agent picking up this work.** Last updated 2026-11-09. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
+
+**The owner's current goal is to finish the codebase first.** Scheduling and backup are postponed (`docs/later.md`). Do not enable the daily timer or set up accounts unless the owner asks.
+
+### Done
+
+- `main` has this plan, `.gitignore` and `docs/sources.md` (PR #1)
+- `feat/crawler-foundation`, rebased onto `main` and **local only**, has `PoliteClient`, contact scrubber, daily counter (`dn count`), tests and CI
+- Source decision: **Mogi and Muaban** are approved, Batdongsan and Nhatot are dropped, Meeyland and Alonhadat are on hold (`docs/sources.md`)
+- One baseline count is saved: Mogi 150 listings (stopped at the 10-page limit), Muaban 179 (all of its Da Nang house listings)
+
+### Do next, in order
+
+1. **Merge the foundation.** Sync is done: the branch is rebased and tests, lint and type checks pass. With the owner's approval, push `feat/crawler-foundation` and open a PR. Every later branch needs this code, so it should be on `main` before step 2
+2. **Build the frontier** (§5.6) with its retry and dead-letter states
+3. **Build the Mogi crawler** on `feat/mogi-crawler`: discover listings, fetch detail pages through `PoliteClient`, scrub with `scrub_html`, write to `data/bronze/source=mogi/dt=YYYY-MM-DD/` (§5.2). Stay off the paths listed in `docs/sources.md`
+4. **Build the Muaban crawler** on `feat/muaban-crawler`: extract the page JSON, pass it through `scrub_payload`, and store that JSON rather than the page, because `scrub_html` can't see inside embedded JSON
+5. **Add the PII audit** (§5.2) that scans stored Bronze and fails on any hit
+6. **Add parser fixtures** (§13): 20+ scrubbed samples per source, with no real phone numbers or names committed
+7. **Phase 0 check, adapted while the timer is off:** a manual `dn` run writes scrubbed Bronze for both sources, a re-run for the same date is idempotent, and the PII audit passes. The daily-growth and restore parts of the exit criterion wait for `docs/later.md`
+8. **Continue with phase 1** (§11): parser, normalizers, address map, geocode, state tables, dedup, write-audit-publish
+
+Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
+
+### Known issues
+
+- `.claude/hooks/git-guard.sh` wrongly blocks a push chained with a command that mentions `main`. Run `git push` as its own command
+- The guard reads the branch when a command starts, so create a branch in a separate command before committing
+- `dn count` uses a small SQLite file as a temporary measure. It doesn't replace the frontier
+
+---
+
 ## 1. What changed from v1, and why
 
 | # | v1 | v2 | Why |
@@ -454,7 +488,7 @@ Git workflow: all work happens on `fix/<part>` or `feat/<function>` branches and
 | **5. Serve and harden** | 11–12 | FastAPI, thin UI, ops dashboard, 14-day scheduled run on the laptop, optional public demo, runbook | All definition-of-done boxes ticked |
 | **Later** | | RAG advisor and other extensions (§8) | Separate milestone |
 
-The crawler keeps collecting throughout, so history reaches the roughly 8 weeks walk-forward needs during phase 4. O0–O2 results before that point are provisional.
+Once the daily schedule is on (deferred for now, see `docs/later.md`), the crawler keeps collecting throughout, so history reaches the roughly 8 weeks walk-forward needs about 8 weeks after that date. Results before that point are provisional.
 
 ---
 
