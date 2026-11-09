@@ -1,0 +1,504 @@
+# DaNang Property Price Predictor: Project Plan (v2)
+
+> An automated, self-evaluating valuation pipeline for Da Nang listings:
+> crawl → lake → features → train → gate → score → monitor, running unattended every day.
+>
+> The pipeline and the model are the product. The API, UI and RAG advisor are consumers of it and come last.
+> The previous plan is kept in `plan_v1.md`, including its full reading list and idea backlog.
+
+---
+
+## 1. What changed from v1, and why
+
+| # | v1 | v2 | Why |
+|---|---|---|---|
+| 1 | Crawl work is spread over weeks 1–2, automation arrives in week 8 | **A daily crawler runs from week 1 on the laptop** | Listing history cannot be backfilled. Listings stay online for a while, so a missed day or two costs little, but weeks not crawled are lost validation data |
+| 2 | Notebooks and models first, pipeline later | **Walking skeleton first**: a baseline model runs end-to-end through the DAG by week 4 | Avoids rewriting notebooks into pipelines; every later improvement ships through a working loop |
+| 3 | One row per listing in Silver | **Append-only observations, plus derived versions and current state** | Price changes, time on market and disappearance are signal, and point-in-time features need history |
+| 4 | Drift monitoring is the main health signal | **Daily live backtest** (§7.2) | Asking prices are known at posting, so labels arrive immediately. Real error can be measured daily |
+| 5 | `deal_score` computed for all listings | **Only from a model trained before the listing was first seen** | A model that trained on a listing's own price shrinks its residual, so the score is biased |
+| 6 | kNN price features "out-of-fold" | **As-of features**: only earlier listings, never the same dedup cluster | OOF alone still lets future prices leak into past rows |
+| 7 | Time split *and* spatial CV, no primary | **One primary protocol**: walk-forward. Spatial CV is a secondary diagnostic | Promotion decisions need one unambiguous number |
+| 8 | 10-model ladder | **Ordered optimization program** (§6.4): data → target → features → model → tuning | Most of the gain is expected before the choice of algorithm. Exotic models move to the backlog |
+| 9 | MLflow `Production` stage | **Registry aliases**: `@champion`, `@challenger` | Stages are deprecated in favour of aliases |
+| 10 | PII dropped at Bronze → Silver | **Scrubbed before Bronze is written** | v1 keeps phone numbers and names indefinitely in the "immutable" raw layer |
+| 11 | Terraform, ECS, RDS, ALB, CloudFront | **Laptop + docker compose + off-laptop backup** (§3.5) | A solo daily batch doesn't need it, it costs nothing, and the effort belongs in the pipeline |
+| 12 | User-facing Refresh button with SSE | **Dropped from core.** Operators trigger DAGs from Airflow | Lets anonymous clicks drive a crawler, which conflicts with polite crawling, and costs a lot of plumbing |
+| 13 | "Airflow or Prefect/Dagster", "optional" dbt, DVC, GE, Iceberg | **Decided, see §2** | Open tool choices stall work |
+
+### What v2 takes from BKPrice
+
+Reviewed: the [HackMD note](https://hackmd.io/@jjleeblogger/S1bNfUkjR) (PDF copy), the [demo video](https://www.youtube.com/watch?v=n0p-MyRImiQ), and the author's public repos (`datn-prepare-data`, `feast-manage-feature-pipeline`, `airflow-etl-train-test-pipeline`). The thesis itself was not available.
+
+BKPrice covers Hanoi (60%) and HCMC (40%), about 270k clean listings and about 1,000 new per day. It has no Da Nang data, and Da Nang volume should be expected to be much lower.
+
+**Adopted**
+
+| BKPrice idea | How v2 uses it |
+|---|---|
+| Ordered stages: crawl → clean → store → build dataset → trigger training | Idempotent CLI steps sequenced by Airflow (§5.1, §5.5) |
+| URL pool, seen-URL dedup, content checksum, retry service, dead-letter queue | Same behaviour, in one Postgres table instead of Kafka and Redis (§5.6) |
+| Per-stage reports to Discord (counts, source, time range) | Per-stage summary after each DAG (§5.5) |
+| Cronitor job monitoring | Dead-man's switch (§5.5) |
+| Airflow + MLflow, charts and feature importance logged per run | Adopted (§7.1) |
+| Feast, versioned feature sets (v0–v5) | Adopted as reusable views combined into versions (§6.2) |
+| Facility counts at 500/1000/2000 m, distance to landmarks, nearest listings, population and density | Added to the feature plan (§6.2) |
+| GMM and PCA features | Kept as one measured experiment, fitted inside folds (O3) |
+| "Batch size ≥ 1000" gate before training | Minimum-new-data condition on retraining (§7.1) |
+| Train many models, compare in MLflow | Kept as a bounded comparison in O4 |
+| Function-calling chatbot that drives the pipeline | Optional ops tool, after core (§8) |
+
+**Deliberately different**
+
+| Observed in BKPrice | v2 instead | Why |
+|---|---|---|
+| Kafka (3 brokers), Redis, Debezium, Elasticsearch | Postgres frontier + batch | About 90 s of work per day at their volume, and less for Da Nang |
+| Proxy layer in the crawl architecture | No proxies for access | Conflicts with §3.1 |
+| Up to 132 model × version × city runs, twice daily, about 3–4 hours per pipeline | One weekly retrain; broad comparison only during O4 | Most of that compute re-confirms known results |
+| Target is raw price in million VND/m², model selected on RMSE | Log-scale target, MdAPE (§6.1) | RMSE on raw prices is dominated by expensive listings |
+| `GridSearchCV(cv=5)`: no time ordering or duplicate grouping | Walk-forward with cluster grouping (§6.3) | Reposts can land in both train and validation folds |
+| Holdout is a fixed row offset (`iloc[35000:]`) of the saved dataset | Most recent 14 days, untouched by training | The window doesn't move with new data and may overlap training rows |
+| Incremental update: pretrained model + small new batch, blend weight searched over ±0.001 | Full refit on a rolling window | In the two published run screenshots this reached mean test R² of −0.21 and −0.41 |
+| Best run chosen by CV score, no baseline comparison found | Baseline, slices, shadow, then promote (§7.1) | No check that the "best" model is good |
+| Contact details remain in stored descriptions | Scrubbed before storage (§5.2) | A phone number is visible in a sample dataset row |
+| One view per version per city (72 views) with a short TTL | Reusable feature groups, TTL set deliberately (§6.2) | Avoids duplicated definitions and silently dropped features |
+
+The screenshots are only two update runs and don't establish BKPrice's overall accuracy. Treat its architecture as the useful part, and don't borrow its accuracy claims or thresholds.
+
+---
+
+## 2. Goals and decisions
+
+**Problem:** estimate a *fair asking price* for a Da Nang property, with an honest prediction interval. Asking price is not transaction price, and the outputs must say so.
+
+**Definition of done**
+
+- [ ] The pipeline runs on schedule for 14 consecutive days, catching up by itself after the laptop was off, with retries, alerts and no manual repair
+- [ ] A broken source is stopped by an audit before it reaches Silver (proven with a fault-injection test)
+- [ ] Any historical training set can be rebuilt byte-for-byte from a manifest hash
+- [ ] Champion beats the ward × type median baseline on MdAPE by ≥ 25% on walk-forward folds
+- [ ] 90% intervals cover 87–93% of out-of-time listings, overall and per property type
+- [ ] A new model is trained, gated, shadowed and promoted (or rejected) with no human step
+- [ ] Live error per day is visible on a dashboard
+
+| Area | Decision | Not using (for now) |
+|---|---|---|
+| Orchestration | **Airflow 3**, LocalExecutor, asset-triggered DAGs | Prefect, Dagster, Celery |
+| Lake | Parquet on local disk (via `fsspec`, so moving to S3-compatible storage is a config change), backed up nightly | MinIO, Iceberg, Delta, Spark |
+| Transforms | **DuckDB SQL + Polars** | dbt (revisit if SQL models exceed ~20) |
+| Crawl state | **Postgres frontier table** (§5.6) | Kafka, Redis, Debezium |
+| Data quality | **Pandera** + custom volume/parse audits | Great Expectations |
+| Data versioning | Immutable partitions + manifest hash logged to MLflow | DVC |
+| Feature store | **Feast**: DuckDB offline, Postgres online | Custom feature store |
+| Experiments and registry | **MLflow** with aliases | SageMaker |
+| Modeling | LightGBM, CatBoost, Ridge, Optuna, SHAP, conformal | see backlog §6.6 |
+| Database | One Postgres instance + PostGIS: separate DBs for Airflow, MLflow, serving | Managed RDS |
+| Hosting | **Laptop** + compose, nightly backup off the laptop (§3.5) | VPS until a public demo is needed; ECS, Terraform |
+
+---
+
+## 3. Before writing pipeline code
+
+### 3.1 Source spike (week 1): pass or drop
+
+Candidates: Meeyland, Mogi, Muaban, Batdongsan (all crawled by BKPrice in 2024, which says nothing about whether they permit it today), Chotot, Alonhadat. A source qualifies only if **all** hold:
+
+1. `robots.txt` allows the paths, and the Terms of Service do not forbid collection. Record this in `docs/sources.md` with the date checked
+2. Reachable at low request rates with no anti-bot circumvention. **If a source blocks automated access, drop it. Do not evade.**
+3. Exposes price, area, property type and a location at ward level or better
+4. Enough Da Nang volume to matter (measure new listings per day)
+5. Exposes a stable listing ID and ideally coordinates
+
+Target two qualifying sources. If only one qualifies, proceed with one.
+
+### 3.2 Legal and data handling
+
+- Vietnam's Personal Data Protection Law (91/2025/QH15) has applied since 1 Jan 2026. Whether public listings are exempt could not be confirmed, so **assume contact details are personal data and never store them.** Get real legal advice before any commercial use
+- "Non-commercial" does not override a site's Terms of Service
+- The public demo shows predictions and aggregates. It does **not** republish listing text, photos or contact details
+- Every output carries a disclaimer: an estimate of asking price, not an appraisal or investment advice
+
+### 3.3 Geographic scope
+
+Since 1 July 2025 Da Nang includes former Quảng Nam: 94 commune-level units (23 wards, 70 communes, 1 special zone), with no district tier.
+
+- **v1 scope: the former Da Nang urban area.** Former Quảng Nam is a different market with sparse data. Add it later as a measured expansion
+- Keep `ward_new` and `ward_old` plus an old ↔ new mapping table, since listings use both naming schemes. Build it from Resolution 1659/NQ-UBTVQH15 and spot-check it
+
+### 3.4 Geocoding reality
+
+Many listings give only a street or ward. Store `geo_precision` (`exact | street | ward`) and use it as a feature and an evaluation slice. Prefer source-provided coordinates. The public Nominatim service has a strict usage policy and is unsuited to bulk use, so evaluate Goong or a self-hosted instance, and always cache.
+
+### 3.5 Hosting: the laptop is the server
+
+Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)**.
+
+- **Free at least 30 GB before phase 2.** Airflow, Postgres and MLflow images plus Python ML packages won't fit otherwise
+- **Phases 0–1 need almost nothing:** the crawler is a small script on a `systemd` user timer. `Persistent=true` runs a missed job at next boot, and `loginctl enable-linger` keeps timers running when logged out
+- **Phase 2 onward:** start the compose stack only when needed. It should fit in RAM, but close heavy apps while training
+- **Coverage:** keep the laptop on during the scheduled hour when possible. Record every missed day in the daily summary, and judge freshness in days covered, not perfection
+- **Backup is mandatory:** one disk failure would lose irreplaceable history. Sync Bronze nightly with `rclone` to Cloudflare R2 (10 GB free) or Google Drive, and test one restore
+- **Oracle Always Free:** not recommended for a first project. Its limits were reportedly halved in 2026, idle instances can be reclaimed, and capacity is often unavailable
+- **When to move:** only when a public demo must stay online, or the laptop misses too many days. A small paid VPS or a free demo host can then run the thin UI
+
+---
+
+## 4. Architecture
+
+```
+                         Airflow 3 (schedule, retries, assets, backfill)
+                                         │  calls idempotent CLI steps
+ ┌───────────────────────────────────────┼──────────────────────────────────────┐
+ │ INGEST            Sources ─▶ polite fetch ─▶ PII scrub                        │
+ │                                 │                                            │
+ │ BRONZE            raw .json.gz / .html.gz   source=/dt=      immutable       │
+ │                                 │  parse                                     │
+ │ SILVER (WAP)      _staging ─▶ AUDIT ─▶ publish manifest                       │
+ │                       │         └─ fail: quarantine + alert, downstream halts│
+ │                       ▼                                                      │
+ │                   observations ─▶ versions ─▶ current ─▶ property clusters    │
+ │                                 │                                            │
+ │ GOLD              Feast sources: listing, geo, market (as-of)                │
+ └─────────────────────────────────┼────────────────────────────────────────────┘
+                                   │ point-in-time join
+             ┌─────────────────────┴───────────────┐
+             ▼ weekly                              ▼ daily
+     ┌───────────────┐   @challenger       ┌────────────────────┐
+     │ Train + eval  │────────────────────▶│ Score new listings │
+     │ MLflow        │                     │ champion + shadow  │
+     └───────┬───────┘                     └─────────┬──────────┘
+             ▲                                       ▼
+             │ gate: offline + shadow      ┌────────────────────┐
+             │ promote or reject @champion │ Live backtest,     │
+             └─────────────────────────────│ drift, alerts      │
+                                           └─────────┬──────────┘
+                                                     ▼
+                                     Postgres/PostGIS ─▶ FastAPI ─▶ thin UI
+                                                     (later: RAG advisor)
+```
+
+---
+
+## 5. Data pipeline
+
+### 5.1 Step contract (applies to every stage)
+
+- A CLI command: `dn silver --ds 2026-11-09`. Airflow calls it and holds no business logic
+- **Idempotent**: re-running a date replaces that partition's output and creates no duplicates
+- **Deterministic from inputs**: reads only published partitions, writes a manifest (input hashes, row counts, git SHA, schema version)
+- Runnable and testable without Airflow
+
+### 5.2 Layers
+
+| Layer | Contents | Notes |
+|---|---|---|
+| **Bronze** | Scrubbed raw payloads, partitioned `source=/dt=` | Immutable, so a parser fix can replay history. Includes fetch metadata (URL, time, status) |
+| **Silver** | Typed, normalized, geocoded data | Published only through write-audit-publish |
+| **Gold** | Feature sources and training snapshots | Rebuildable from Silver at any time |
+
+**PII scrub:** drop contact fields by denylist on JSON payloads, remove contact nodes and mask phone patterns on HTML and **inside free-text descriptions**, *before* the first write. A daily audit samples Bronze for phone-number patterns and fails on any hit.
+
+### 5.3 Silver tables
+
+| Table | Grain | Purpose |
+|---|---|---|
+| `listing_observations` | listing × crawl day, append-only | Source of truth for everything below |
+| `listing_versions` | new row when price, area or text changes | Price history, point-in-time reads |
+| `listings_current` | listing | First/last seen, active flag, days observed |
+| `property_clusters` | listing → stable `cluster_id` | The same property across reposts and sources |
+
+Core fields: `listing_id, source, source_url, first_seen_at, last_seen_at, posted_at, property_type, price_vnd, area_m2, price_per_m2, frontage_m, road_width_m, alley_flag, bedrooms, bathrooms, floors, direction, legal_status, furniture, title, description, ward_new, ward_old, address_raw, lat, lon, geo_precision, h3_r9, image_count, cluster_id, parser_version`.
+
+Derived tables are pure functions of observations and are rebuilt, which is why no table format is needed.
+
+**Dedup:** block on ward + type + area bucket, then match on price, geo distance and text similarity. Assign new listings to existing clusters incrementally. Reclustering from scratch changes IDs and silently corrupts group splits.
+
+**`posted_at` caution:** listings get bumped and reposted. Treat `first_seen_at` as the event time. The first crawl's `first_seen_at` is left-censored, so mark those rows as backlog.
+
+### 5.4 Write-audit-publish gates
+
+Silver writes to `_staging`. Publishing the manifest is the atomic commit, and downstream reads only through manifests.
+
+| Audit | Starting threshold | On failure |
+|---|---|---|
+| Fetched volume vs 7-day median | ≥ 50% | Halt source, alert |
+| Parse success | ≥ 95% | Halt source, alert, quarantine |
+| Required-field null rate vs trailing mean | within +10 pts | Halt source, alert |
+| Pandera schema and ranges | 100% of published rows | Quarantine rows |
+| Point falls inside scope polygon | ≥ 90% of geocoded rows | Warn |
+| Median price/m² shift by type vs 28-day | within ±25% | Warn: likely a unit or parser bug |
+| PII pattern scan | 0 hits | Halt source, alert |
+
+A halted source does not block other sources. Thresholds are starting points and should be recalibrated after 30 days of data.
+
+**Outliers:** hard validity rules (impossible values, unit errors) run in Silver. Statistical trimming belongs in the training config, is fitted on training folds only, and is *never* applied to evaluation rows beyond the validity rules. Report the share removed.
+
+### 5.5 DAGs
+
+| DAG | Trigger | Tasks |
+|---|---|---|
+| `ingest_<source>` | Daily | discover → fetch (dynamic task mapping) → write Bronze → volume audit |
+| `silver_daily` | Asset: Bronze | parse → normalize → geocode → dedup → audit → publish |
+| `gold_daily` | Asset: Silver | build feature sources → Feast materialize |
+| `score_daily` | Asset: Gold | score new listings (champion + challenger) → live backtest → monitor → publish |
+| `retrain_weekly` | Weekly | snapshot → train → evaluate → offline gate → register `@challenger` |
+| `promote_daily` | Daily | if a challenger has completed its shadow window → final gate → move alias or reject |
+| `tune_monthly` | Monthly | Optuna study → write new params to config for the next retrain |
+| `reparse_backfill` | Manual | Replay Bronze through a new parser version |
+
+Reliability: `catchup` per DAG is explicit, tasks retry with backoff, failures alert via Telegram or email, and a **dead-man's switch** (an external heartbeat such as healthchecks.io or Cronitor) catches the case where the scheduler itself dies and cannot alert. Each stage posts a one-message summary to Discord or Telegram: source, rows in/out, rejected rows, time range, duration.
+
+### 5.6 Crawl frontier, retries and dead letters
+
+One Postgres table, `crawl_frontier`, gives the behaviour of BKPrice's URL pool, dedup services, checksum DB, retry service and DLQ at this project's scale:
+
+`source, listing_key, url, first_seen_at, last_seen_at, content_hash, status (pending | fetched | failed | dead), attempts, next_retry_at, last_error`
+
+- **Discover** upserts listing keys, so a seen URL is never queued twice, and updates `last_seen_at`
+- **Fetch** claims pending rows with `SELECT … FOR UPDATE SKIP LOCKED`, so parallel tasks don't collide and an interrupted run resumes where it stopped
+- **Content hash** unchanged: record the observation but skip writing a new Bronze payload
+- **Failures** retry with exponential backoff, become `dead` after N attempts, and appear in the daily summary and a manual replay DAG
+- Never clear this state between runs. Bronze and the frontier are the replay guarantee
+
+If volume ever makes this the bottleneck, introduce a queue then, with the measurement that justifies it.
+
+---
+
+## 6. Model optimization
+
+### 6.1 Target and metrics
+
+- **Prediction target:** total price (log) vs price per m² (log) is experiment O1. Price per m² puts area on both sides of the relationship, so don't assume it wins
+- **Primary metric: MdAPE on total price**, because MAE in VND is dominated by luxury listings. Train with L1 on log scale, which aligns with it
+- **Guardrails:** PPE10, PPE20, interval coverage, and bias by slice
+- **Slices:** property type, ward, price band, `geo_precision`, source
+- **Reported, not gated:** MAE, RMSE, R², COD and PRD. COD and PRD are ratio-study measures designed for sale prices, so treat them as indicative here
+- If a mean-scale VND estimate is ever reported, correct for retransformation bias (smearing). Plain `exp()` gives approximately a median
+
+### 6.2 Features, with point-in-time correctness
+
+Every feature row is keyed by entity and `event_timestamp = first_seen_at`. Training uses Feast's point-in-time join.
+
+| Feature view | Entity | Examples |
+|---|---|---|
+| `listing_attrs` | `listing_id` | area, frontage, road width, alley, floors, legal status, geo precision |
+| `listing_text` | `listing_id` | keyword flags, later embeddings |
+| `geo_distance` | `h3_r10` | distance to beach, Hàn river, center, airport, major roads, named landmarks |
+| `geo_facility` | `h3_r10` | counts within 500/1000/2000 m per amenity: school, kindergarten, university, hospital, market, restaurant, cafe, bank, ATM, fuel, parking, police, worship (from a local OSM extract, cached per cell) |
+| `area_population` | `ward_new` | population, density (log-scaled) |
+| `area_market` | `h3_r8`, `property_type` | lagged rolling median price/m², listing count, trend |
+| `ward_market` | `ward_new`, `property_type` | same, as a fallback for sparse cells |
+
+- **Why spatial entities:** `/predict` on a hypothetical property has no `listing_id`, so a single-entity design cannot serve it
+- **Sparse cells:** shrink market features down the hierarchy H3 r9 → r8 → ward → city (empirical Bayes), and include the sample count as a feature
+- **Feature-set versions:** define reusable views once and express each version as a Feast `FeatureService` (`fs_v0_attrs`, `fs_v1_geo`, …). The version name is logged with every run
+- **TTL:** a Feast view's TTL silently drops values older than the window in a point-in-time join. Static views get a long TTL, market views one that matches their update rate, and a test asserts expected non-null rates
+- **Comparables:** k nearest listings strictly earlier than the row, excluding its own cluster
+- **Never available at first sight, so never a feature:** days on market, later price drops, last-seen date
+- **Request-time transforms** (ratios, H3 lookup) live in one Python module used by both training and serving, guarded by a parity test
+
+### 6.3 Evaluation protocol
+
+| Component | Definition |
+|---|---|
+| **Primary** | Walk-forward: train to T, 7-day embargo, test the next 14 days, at least 4 folds |
+| **Grouping** | A `cluster_id` belongs to one side only, assigned by its first appearance |
+| **Gate window** | The most recent 14 days, untouched by training and tuning |
+| **Secondary** | Spatial block CV by H3 r6/ward: "how well does this generalize to an area with no data?" |
+| **Noise floor** | Repeat the reference config with 5 seeds. An improvement smaller than this spread is not an improvement |
+
+Honest limitation: walk-forward needs about 8 weeks of daily crawls to mean much. Before that, use grouped CV and label results **provisional**.
+
+### 6.4 Optimization program (run in this order)
+
+Each experiment changes one thing, states a hypothesis first, is config-driven, and logs the manifest hash, git SHA and config to MLflow. Keep a change only if it beats the noise floor.
+
+| Step | Question | Experiments |
+|---|---|---|
+| **O0 Data** | How much is cleaning worth? | Ablate dedup, outlier rules, `geo_precision` filtering |
+| **O1 Target and loss** | What should be optimized? | log total vs log per-m²; L1 vs Huber vs L2 |
+| **O2 Segmentation** | One model or several? | Global with type feature vs per-type (land, house, apartment) |
+| **O3 Features** | Which groups earn their cost? | Add in order: attrs → distance → facility counts → population → market → comparables → text flags → GMM/PCA → embeddings |
+| **O4 Family** | Which learner? | One bounded sweep on the best feature set: Ridge, kNN, RF, XGBoost, LightGBM, CatBoost, MLP. Carry forward the top 2 |
+| **O5 Training window** | How much history helps? | Rolling window length, recency weighting |
+| **O6 Tuning** | What is left in hyperparameters? | Optuna TPE with pruning, walk-forward objective, bounded at ~100 trials |
+| **O7 Blend** | Is a blend worth the complexity? | Weighted average of the top 2 only. Keep only if it beats the noise floor by a clear margin |
+| **O8 Uncertainty** | Are intervals honest? | Conformalized quantile regression, calibrated on the newest window, per segment (see below) |
+| **O9 Pruning** | Can the model get cheaper? | Drop low-value features via permutation/SHAP; check latency and size budgets |
+
+GMM/PCA: facility counts are visibly multimodal, so GMM component labels may help linear models. Scale inputs before PCA and fit both inside each fold. Don't assume a gain on GBDTs, since trees can already split on those modes.
+
+Refit policy: always retrain fully on the rolling window. Incremental updates on small batches are only worth revisiting if full refits become too slow, which is unlikely at this data size.
+
+Intervals: conformal guarantees assume exchangeability, which time drift weakens. Calibrate on a window later than the training data, recalibrate every retrain, and track live coverage.
+
+### 6.5 Baselines
+
+Every report includes: (1) ward × type median price/m² × area, (2) Ridge hedonic. A model that can't beat (1) doesn't ship.
+
+### 6.6 Backlog (only after O0–O9 plateau)
+
+TabPFN, FT-Transformer, GWR/kriging, image embeddings, pooling other cities' data if Da Nang volume is too low (measure on Da Nang-only folds), the official state land-price table as a feature, a hedonic time-dummy price index, a final-ask vs first-ask target (asking-price discount proxy).
+
+---
+
+## 7. Automation loop (continuous training)
+
+### 7.1 Promotion gate
+
+Weekly retrain, monthly tuning. The weekly run is skipped if too little new data has arrived (start at 200 new deduplicated listings and recalibrate). An out-of-cycle retrain is triggered when live error breaches its threshold.
+
+| Stage | Condition (starting values) |
+|---|---|
+| **Offline** | Challenger MdAPE improves by ≥ 1% relative on the gate window, and a paired bootstrap 95% CI on the error difference excludes 0 |
+| **Guardrails** | No major slice worsens by > 5%; 90% interval coverage in 87–93% |
+| **Shadow** | Challenger scores alongside champion for 7 days and doesn't lose on live MdAPE |
+| **Promote** | Move `@champion` alias. Serving reloads it. Rollback is moving the alias back |
+
+Manually approve the first 3 promotions to check the gate's judgment, then make it automatic. Every promote or reject decision and its evidence is written to MLflow.
+
+### 7.2 Live backtest
+
+Each day, listings first seen that day are scored by a model frozen *before* they appeared, then compared with their asking price. This gives a true out-of-time error series with no label delay.
+
+`deal_score = (pred − ask) / pred` is only valid from these predictions. Large positive scores also select for undisclosed defects and data-entry errors, so treat them as "worth checking", not "bargain".
+
+### 7.3 Monitoring
+
+| Signal | Source | Alert |
+|---|---|---|
+| Live MdAPE, PPE20 (7-day rolling) | Live backtest | Worse than the gate value by > 15%: trigger retrain |
+| Interval coverage (28-day) | Live backtest | Outside 85–95% |
+| Crawl volume, parse rate, geocode rate | Audits | §5.4 thresholds |
+| Feature drift | Evidently | Investigative only; informs but doesn't trigger retraining |
+| Pipeline freshness | Dead-man's switch | Missed heartbeat |
+
+---
+
+## 8. Serving (deliberately thin)
+
+- **FastAPI:** `POST /predict` (price, interval, top SHAP factors, comparables), `GET /market/heatmap`, `GET /market/trends`, `GET /healthz`
+- **UI:** one page with a form, a result with its interval, and an H3 heatmap. Streamlit or minimal React, whichever is quicker
+- **Ops dashboard:** Grafana or Metabase over Postgres for freshness, audits and live error
+- Rate limiting and `/predict` caching from the first public deploy
+
+### Post-core extensions (from v1, unchanged in spirit)
+
+Pick up only after the definition of done is met.
+
+1. **RAG budget advisor** with v1's §6 design: LLM parses the query, SQL/PostGIS filters hard constraints, pgvector handles soft ones, generated answers are validated against retrieved IDs. Works over the data you are allowed to use, per §3.2
+2. Full React app with map explore and SHAP waterfall
+3. Natural-language explanations, mortgage calculator, deal alerts
+4. Managed cloud with Terraform, as a separate learning exercise
+5. Function-calling ops chatbot, in the style of BKPrice: "what failed last night?", "compare the last two runs". Read-only tools first; actions limited to an allowlist of existing DAG triggers, with confirmation
+
+---
+
+## 9. Repository layout
+
+```
+├── pyproject.toml  Makefile  docker-compose.yml  .env.example
+├── .github/workflows/{ci.yml, ml-smoke.yml, deploy.yml}
+├── dags/                      # thin: schedules and dependencies only
+├── src/dnprice/
+│   ├── cli.py                 # `dn <step> --ds <date>`
+│   ├── contracts/             # Pandera schemas, manifest format
+│   ├── ingest/                # base client (rate limit, retry, cache), per-source, pii.py
+│   ├── parse/                 # payload → common schema, versioned
+│   ├── silver/                # normalize, address, geocode, dedup, state tables
+│   ├── audit/                 # write-audit-publish checks
+│   ├── features/              # transforms (shared train/serve), geo, market, comparables
+│   ├── ml/                    # dataset, splits, baselines, train, tune, evaluate, conformal
+│   ├── lifecycle/             # score, live backtest, gate, promote, monitor
+│   └── serve/                 # FastAPI
+├── feature_repo/              # Feast definitions
+├── configs/                   # data, features, model, experiment YAML
+├── sql/                       # DuckDB transforms
+├── reference/                 # ward polygons, old↔new map, POIs
+├── tests/{unit,data,ml,integration,fixtures}/
+├── notebooks/                 # exploration only; nothing imports from here
+├── infra/{docker,deploy}/
+└── docs/{sources.md, data_dictionary.md, model_card.md, runbook.md, experiments.md, adr/}
+```
+
+---
+
+## 10. Testing and CI
+
+| Layer | What |
+|---|---|
+| Unit | Parsers against saved fixtures, price and address normalizers, PII scrubber |
+| Data | Pandera contracts, audit logic |
+| **Leakage** | Features use no data after `event_timestamp`; no cluster crosses a split; comparables exclude own cluster |
+| **Idempotency** | Running a step twice gives identical output |
+| **Fault injection** | Corrupt fixture (layout change, unit shift, volume collapse) must halt publish |
+| **Parity** | Training and serving feature code give identical values |
+| ML smoke | Fixed sample: pipeline runs, deterministic, beats a trivial baseline. Catches regressions only; it says nothing about real accuracy |
+| Integration | Fixture day through the full DAG in compose |
+
+CI: `ruff`, `mypy`, pytest on PR, `ml-smoke` on changes to `src/dnprice/{features,ml}`. Deploy on the laptop: `git pull` on `main`, `docker compose up -d --build`, smoke test. A VPS deploy workflow waits until a VPS exists.
+
+Git workflow: all work happens on `fix/<part>` or `feat/<function>` branches and reaches `main` by PR once CI passes.
+
+---
+
+## 11. Roadmap (≈ 12 weeks part-time)
+
+| Phase | Weeks | Work | Exit criterion |
+|---|---|---|---|
+| **0. Start the clock** | 1 | Source spike, `docs/sources.md`, crawler + PII scrub, daily `systemd` timer on the laptop, nightly backup | Bronze grows daily without intervention and a restore works |
+| **1. Trustworthy Silver** | 2–3 | Parser, normalizers, address map, geocode, state tables, dedup, WAP audits, fixtures | Fault-injection test halts publish |
+| **2. Walking skeleton** | 3–4 | Free 30+ GB of disk, Airflow + compose, gold v0, ward median baseline + Ridge in MLflow, score_daily, Postgres | One command runs the whole loop on a real day |
+| **3. Closed loop** | 5–6 | Feast with as-of features, walk-forward, live backtest, gate, shadow, alias promotion, alerts | Baseline is retrained and promoted by the system |
+| **4. Optimization** | 7–10 | O0–O9, SHAP, conformal, error maps, model card | Accuracy and coverage targets met on walk-forward |
+| **5. Serve and harden** | 11–12 | FastAPI, thin UI, ops dashboard, 14-day scheduled run on the laptop, optional public demo, runbook | All definition-of-done boxes ticked |
+| **Later** | | RAG advisor and other extensions (§8) | Separate milestone |
+
+The crawler keeps collecting throughout, so history reaches the roughly 8 weeks walk-forward needs during phase 4. O0–O2 results before that point are provisional.
+
+---
+
+## 12. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Too little history for time-based validation | Crawl from week 1; label early results provisional |
+| Source blocks access or forbids collection | Drop it, per §3.1. Two sources, Bronze replay. Accept lower volume over evasion |
+| Silent parser breakage | Write-audit-publish, parse-rate and shift audits |
+| Leakage inflates metrics | Point-in-time joins, dedicated leakage tests, as-of features |
+| Asking prices are inflated or stale | State the target's meaning clearly; L1 loss; backlog final-ask proxy |
+| Sparse areas give unreliable predictions | Hierarchical shrinkage, wider intervals, secondary spatial CV |
+| Auto-promotion ships a bad model | Offline gate + shadow + manual first 3 + alias rollback |
+| Feast adds more friction than value | Contained in `feature_repo/` and the dataset builder. A DuckDB `ASOF JOIN` is the fallback |
+| Scope creep into UI and RAG | They are gated behind the definition of done |
+| Laptop is off, full or fails | `Persistent` timers catch up, frontier resumes interrupted runs, nightly off-laptop backup, disk-space audit |
+
+---
+
+## 13. Week-1 checklist
+
+- [ ] Set up the laptop per §3.5: backup target chosen, timer test run, one restore tested
+- [ ] Run the source spike and write `docs/sources.md`
+- [ ] Repo scaffold: `pyproject.toml` (uv), ruff, mypy, pre-commit, CI
+- [ ] Polite HTTP client: rate limit, retry with backoff, conditional requests, identifying User-Agent
+- [ ] PII scrubber with tests, in place **before** the first stored crawl
+- [ ] First crawler writing Bronze, on a daily timer (Airflow takes over in phase 2)
+- [ ] Heartbeat + failure alert
+- [ ] Save 20+ raw payloads per source as parser fixtures
+- [ ] ADR-001: decisions in §2
+
+---
+
+## 14. Core reading
+
+The full list is in `plan_v1.md` §12. The most relevant to this version:
+
+- Kaufman et al. (2012), *Leakage in Data Mining*
+- Roberts et al. (2017), *Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure*
+- Romano, Patterson, Candès (2019), *Conformalized Quantile Regression*
+- Grinsztajn et al. (2022), *Why do tree-based models still outperform deep learning on typical tabular data?*
+- Sculley et al. (2015), *Hidden Technical Debt in Machine Learning Systems*
+- Rosen (1974), *Hedonic Prices and Implicit Markets*
+- IAAO, *Standard on Ratio Studies*
+- Chip Huyen, *Designing Machine Learning Systems*; Reis & Housley, *Fundamentals of Data Engineering*
+- Docs: Airflow, Feast, MLflow (aliases), DuckDB, Pandera, H3
