@@ -1,0 +1,20 @@
+# Local Claude Code config and rules: never pushed
+.claude/
+
+# Reference copy containing third-party credentials and personal data
+BKPrice System - HackMD.pdf
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Crawled data and local stores
+data/
+mlruns/
+mlartifacts/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
