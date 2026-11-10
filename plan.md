@@ -120,7 +120,7 @@ The screenshots are only two update runs and don't establish BKPrice's overall a
 | Orchestration | **Airflow 3**, LocalExecutor, asset-triggered DAGs | Prefect, Dagster, Celery |
 | Lake | Parquet on local disk (via `fsspec`, so moving to S3-compatible storage is a config change), backed up nightly | MinIO, Iceberg, Delta, Spark |
 | Transforms | **DuckDB SQL + Polars** | dbt (revisit if SQL models exceed ~20) |
-| Crawl state | **Postgres frontier table** (§5.6) | Kafka, Redis, Debezium |
+| Crawl state | **SQLite frontier file** in phases 0-1, Postgres table from phase 2 (§5.6) | Kafka, Redis, Debezium |
 | Data quality | **Pandera** + custom volume/parse audits | Great Expectations |
 | Data versioning | Immutable partitions + manifest hash logged to MLflow | DVC |
 | Feature store | **Feast**: DuckDB offline, Postgres online | Custom feature store |
@@ -284,13 +284,15 @@ Reliability: `catchup` per DAG is explicit, tasks retry with backoff, failures a
 
 ### 5.6 Crawl frontier, retries and dead letters
 
-One Postgres table, `crawl_frontier`, gives the behaviour of BKPrice's URL pool, dedup services, checksum DB, retry service and DLQ at this project's scale:
+One table, `crawl_frontier`, gives the behaviour of BKPrice's URL pool, dedup services, checksum DB, retry service and DLQ at this project's scale:
 
-`source, listing_key, url, first_seen_at, last_seen_at, content_hash, status (pending | fetched | failed | dead), attempts, next_retry_at, last_error`
+`source, listing_key, url, first_seen_at, last_seen_at, content_hash, status (pending | fetched | failed | dead), attempts, next_retry_at, last_error` (plus `last_fetched_at`, used to re-queue a listing on each new crawl day)
+
+**Storage:** a SQLite file (`data/state/frontier.db`) in phases 0-1, because the laptop then needs no database server. It moves to Postgres in phase 2 with the same columns, so the change is mechanical. SQLite means a single crawl process; the Postgres version adds `SKIP LOCKED` for parallel tasks.
 
 - **Discover** upserts listing keys, so a seen URL is never queued twice, and updates `last_seen_at`
-- **Fetch** claims pending rows with `SELECT … FOR UPDATE SKIP LOCKED`, so parallel tasks don't collide and an interrupted run resumes where it stopped
-- **Content hash** unchanged: record the observation but skip writing a new Bronze payload
+- **Fetch** takes pending rows (phases 0-1: one process; Postgres: `SELECT … FOR UPDATE SKIP LOCKED` so parallel tasks don't collide), so an interrupted run resumes where it stopped. Each new crawl day, `discover` returns already-fetched listings still online to `pending`, so every day gets an observation
+- **Every fetch writes Bronze**, even when the content hash is unchanged. The frontier keeps only the latest sighting, so the one-file-per-listing-per-day Bronze partition is what records each daily observation for `listing_observations`. A small gzip file per listing per day is cheap at Da Nang volume. `mark_fetched` still reports whether the content changed, for the daily summary
 - **Failures** retry with exponential backoff, become `dead` after N attempts, and appear in the daily summary and a manual replay DAG
 - Never clear this state between runs. Bronze and the frontier are the replay guarantee
 
