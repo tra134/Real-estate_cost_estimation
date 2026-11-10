@@ -34,7 +34,7 @@ A dropped source stays dropped unless the site offers permitted access, such as 
 | Frontage | Yes | Yes |
 | Road or alley width | Not detected | Yes |
 | Direction | Not detected | Not detected |
-| Coordinates | **No** (checked 2026-11-10) | Not detected |
+| Coordinates | **No** (checked 2026-11-10) | **No**: `lat_lng` exists but was empty on all 22 sampled listings |
 | Stable listing ID | Yes | Yes |
 | Phone-like strings in visible text | Yes, must scrub | Yes, must scrub |
 

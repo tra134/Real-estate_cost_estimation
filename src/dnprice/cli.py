@@ -13,6 +13,7 @@ from dnprice.ingest.counter import connect, count_source
 from dnprice.ingest.crawl import DetailSource, run_crawl
 from dnprice.ingest.frontier import Frontier
 from dnprice.ingest.mogi import MogiSource
+from dnprice.ingest.muaban import MuabanSource
 from dnprice.ingest.sources import SOURCES
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -20,7 +21,7 @@ DEFAULT_DB = Path("data/state/listing_counts.db")
 DEFAULT_BRONZE = Path("data/bronze")
 DEFAULT_FRONTIER = Path("data/state/frontier.db")
 # Sources that can be crawled page by page. Add a source here once its class exists.
-DETAIL_SOURCES: dict[str, DetailSource] = {"mogi": MogiSource()}
+DETAIL_SOURCES: dict[str, DetailSource] = {"mogi": MogiSource(), "muaban": MuabanSource()}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
