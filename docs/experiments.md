@@ -30,3 +30,28 @@ in the order to fix them:
 3. No dedup: `cluster_id = listing_id`, so a property posted on both sites can sit in train
    and test at once, which flatters every model equally
 4. 353 rows is small for 60+ ward levels. More crawl days will help most
+
+## 002: old → new ward map (2026-11-10), PROVISIONAL
+
+- **Hypothesis:** splitting one area across two ward-naming schemes starves the ward medians
+  of data. Mapping old names to the 2025 wards (PR #19) should lower MdAPE for the models that
+  use wards, and leave the global median unchanged
+- **Change:** only `ward_new` (62 labels → 18; 156 from the source, 194 mapped, 3 unmapped).
+  Same 353 listings, same folds (grouped 4-fold, seed 0), data hash `cc1165df…aa31aa`
+
+| Model | 001 MdAPE | **002 MdAPE** | 002 PPE10 | 002 PPE20 |
+|---|---|---|---|---|
+| Global median (control) | 0.296 | 0.296 | 0.170 | 0.323 |
+| Ward × type median | 0.220 | **0.200** | 0.283 | 0.504 |
+| Ridge hedonic | 0.250 | **0.224** | 0.252 | 0.462 |
+
+Per fold, ward × type 0.185–0.225 and Ridge 0.214–0.237: both improved in every fold.
+By type (ward × type / Ridge): apartment 0.158 / 0.185, house 0.219 / 0.222, land 0.160 / 0.407,
+villa 0.214 / 0.273.
+
+**Reading:** confirmed. The control didn't move and both ward models improved, Ridge most
+(−0.026). The ward × type median is still the best model; Ridge is now level with it on houses
+(0.222 vs 0.219), the largest group. Ridge is weakest on land (27 rows), where one model for all
+types fits poorly. This is O2 (per-type models) territory once there is more data. With 4
+folds of ~88 rows, differences under ~0.02 are within noise; the noise-floor check (5 seeds,
+§6.3) comes with more data.
