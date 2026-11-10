@@ -172,6 +172,7 @@ Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)
 - **Phase 2 onward:** start the compose stack only when needed. It should fit in RAM, but close heavy apps while training
 - **Coverage:** keep the laptop on during the scheduled hour when possible. Record every missed day in the daily summary, and judge freshness in days covered, not perfection
 - **Backup is mandatory:** one disk failure would lose irreplaceable history. Sync Bronze nightly with `rclone` to Cloudflare R2 (10 GB free) or Google Drive, and test one restore
+- **Training runs in Google Colab** to spare the laptop (`notebooks/train_colab.ipynb`). ML libraries are the optional `ml` dependency group and are not installed by a plain `uv sync`. Data reaches Colab through Google Drive, never GitHub
 - **Oracle Always Free:** not recommended for a first project. Its limits were reportedly halved in 2026, idle instances can be reclaimed, and capacity is often unavailable
 - **When to move:** only when a public demo must stay online, or the laptop misses too many days. A small paid VPS or a free demo host can then run the thin UI
 
@@ -470,7 +471,7 @@ Pick up only after the definition of done is met.
 | ML smoke | Fixed sample: pipeline runs, deterministic, beats a trivial baseline. Catches regressions only; it says nothing about real accuracy |
 | Integration | Fixture day through the full DAG in compose |
 
-CI: `ruff`, `mypy`, pytest on PR, `ml-smoke` on changes to `src/dnprice/{features,ml}`. Deploy on the laptop: `git pull` on `main`, `docker compose up -d --build`, smoke test. A VPS deploy workflow waits until a VPS exists.
+CI: `ruff`, `mypy`, pytest on PR, `ml-smoke` on changes to `src/dnprice/{features,ml}`. The `ml-smoke` workflow (`.github/workflows/ml-smoke.yml`) exists: it installs the `ml` group, type-checks `src/dnprice/ml`, runs `tests/ml` and a synthetic training run, and uploads `report.json`. Deploy on the laptop: `git pull` on `main`, `docker compose up -d --build`, smoke test. A VPS deploy workflow waits until a VPS exists.
 
 Git workflow: all work happens on `fix/<part>` or `feat/<function>` branches and reaches `main` by PR once CI passes.
 
