@@ -28,11 +28,12 @@
 - Phase 1 start: shared normalizers, Mogi and Muaban parsers, `dn silver` (parse + minimal write-audit-publish + current state) and `dn gold-export` (PRs #13–#17)
 - First real crawl: 361 listings (Mogi 180, Muaban 181), 100% parsed, PII audit clean
 - **First baselines on real data, run in Colab** (`docs/experiments.md` #001, provisional): ward × type median MdAPE 0.220, Ridge 0.250. Training data and run summary are in Google Drive `dnprice/`
+- Old ↔ new ward map (§3.3, PR #19): `src/dnprice/reference/ward_map_danang.csv`, matching every pair seen on Muaban. Run #002: ward × type median 0.200, Ridge 0.224 (both better, control unchanged)
 
 ### Do next, in order
 
-1. **Old ↔ new ward map** (§3.3): the biggest known accuracy problem in run #001
-2. Dedup clusters across sources (§5.3), then geocoding with a cache
+1. **Dedup clusters across sources** (§5.3): a property listed on both sites can sit in train and test at once
+2. Geocoding with a cache (§3.4), and mine road width and floors from descriptions
 3. State tables (observations, versions, current), dedup clusters, write-audit-publish with the §5.4 audits and a fault-injection test
 4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation becomes possible, then the O1–O4 experiments (§6.4)
 
