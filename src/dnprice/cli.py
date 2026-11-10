@@ -7,12 +7,14 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from dnprice.audit.pii import audit_bronze
 from dnprice.ingest.client import PoliteClient
 from dnprice.ingest.counter import connect, count_source
 from dnprice.ingest.sources import SOURCES
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 DEFAULT_DB = Path("data/state/listing_counts.db")
+DEFAULT_BRONZE = Path("data/bronze")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -22,7 +24,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     count.add_argument("--ds", help="date as YYYY-MM-DD (default: today in Vietnam)")
     count.add_argument("--max-pages", type=int, default=10)
     count.add_argument("--db", type=Path, default=DEFAULT_DB)
+    audit = commands.add_parser("audit-pii", help="fail if Bronze holds phone numbers or emails")
+    audit.add_argument("--ds", help="only this partition date, YYYY-MM-DD")
+    audit.add_argument("--source", help="only this source")
+    audit.add_argument("--root", type=Path, default=DEFAULT_BRONZE)
+    audit.add_argument("--sample", type=int, help="scan a random sample of N files")
     args = parser.parse_args(argv)
+
+    if args.command == "audit-pii":
+        return _run_audit_pii(args.root, args.ds, args.source, args.sample)
 
     ds = args.ds or datetime.now(LOCAL_TZ).date().isoformat()
     return _run_count(ds, args.max_pages, args.db)
@@ -54,6 +64,21 @@ def _run_count(ds: str, max_pages: int, db_path: Path) -> int:
         client.close()
         conn.close()
     return 0 if all_ok else 1
+
+
+def _run_audit_pii(root: Path, ds: str | None, source: str | None, sample: int | None) -> int:
+    result = audit_bronze(root, dt=ds, source=source, sample=sample)
+    if result.files_scanned == 0 and not result.unreadable:
+        print(f"WARNING: no Bronze files found under {root}; nothing was checked")
+    for hit in result.hits:
+        print(f"HIT {hit.path} {hit.field_path}: {hit.excerpt}")
+    for path in result.unreadable:
+        print(f"UNREADABLE {path}")
+    print(
+        f"audit-pii: scanned={result.files_scanned} files_with_hits={result.files_with_hits} "
+        f"unreadable={len(result.unreadable)} -> {'OK' if result.ok else 'FAIL'}"
+    )
+    return 0 if result.ok else 1
 
 
 if __name__ == "__main__":
