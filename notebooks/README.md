@@ -13,7 +13,8 @@ does not have to. Notebooks are for running and exploring; nothing in `src/` imp
    add a secret named `GH_TOKEN`, paste the token, and switch on "Notebook access". The token is
    never written into the notebook.
 3. **Prepare Google Drive.** Create the folders `MyDrive/dnprice/gold/` and `MyDrive/dnprice/runs/`.
-   Put the training file at `MyDrive/dnprice/gold/train.parquet`. Until it exists, the notebook
+   Put the training file at `MyDrive/dnprice/gold/train.jsonl.gz` (made by `dn gold-export`; a `.parquet` file also works,
+   just change the name in the notebook). Until it exists, the notebook
    uses clearly labelled synthetic data.
 4. Open `train_colab.ipynb` in Colab (File > Open notebook > GitHub tab, or upload it) and choose
    Runtime > Run all. Each run writes `report.json` and `ridge_hedonic.joblib` to

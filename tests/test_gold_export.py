@@ -1,0 +1,77 @@
+from pathlib import Path
+from typing import Any
+
+from dnprice.gold.export import TRAIN_COLUMNS, ExportReport, export_training
+from dnprice.jsonl import read_jsonl_gz, write_jsonl_gz
+
+
+def _row(lid: str, **kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "listing_id": lid,
+        "property_type": "house",
+        "price_vnd": 3e9,
+        "area_m2": 100.0,
+        "first_seen_at": "2026-05-01T03:00:00+00:00",
+    }
+    return {**base, **kw}
+
+
+def _export(
+    tmp_path: Path, rows: list[dict[str, Any]]
+) -> tuple[ExportReport, list[dict[str, Any]]]:
+    silver = tmp_path / "silver"
+    write_jsonl_gz(silver / "listings_current" / "part.jsonl.gz", rows)
+    out = tmp_path / "gold" / "train.jsonl.gz"
+    report = export_training(silver, out)
+    return report, list(read_jsonl_gz(out))
+
+
+def test_validity_drops_are_counted(tmp_path: Path) -> None:
+    rows = [
+        _row("ok"),
+        _row("np", price_vnd=None),
+        _row("na", area_m2=None),
+        _row("cheap", price_vnd=5e7, area_m2=20.0),
+        _row("huge", price_vnd=2e12, area_m2=3000.0),
+        _row("tiny", area_m2=2.0),
+        _row("vast", area_m2=30000.0),
+        _row("ppm_low", price_vnd=2e8, area_m2=1000.0),  # 2e5 / m2
+        _row("ppm_high", price_vnd=9e11, area_m2=100.0),  # 9e9 / m2
+    ]
+    report, out = _export(tmp_path, rows)
+    assert [r["listing_id"] for r in out] == ["ok"]
+    assert report.rows_in == 9 and report.rows_out == 1
+    assert dict(report.dropped) == {
+        "no_price": 1,
+        "no_area": 1,
+        "price_out_of_range": 2,
+        "area_out_of_range": 2,
+        "price_per_m2_out_of_range": 2,
+    }
+    assert "no_price=1" in report.format()
+
+
+def test_ward_fallback_and_geo_precision(tmp_path: Path) -> None:
+    rows = [
+        _row("a", ward_new="Hai Chau", street="Le Duan"),
+        _row("b", ward_old="Khue My", district_old="Ngu Hanh Son"),
+        _row("c", ward_old="Khue My"),
+        _row("d"),
+    ]
+    _, out = _export(tmp_path, rows)
+    by_id = {r["listing_id"]: r for r in out}
+    assert (by_id["a"]["ward_new"], by_id["a"]["geo_precision"]) == ("Hai Chau", "street")
+    assert (by_id["b"]["ward_new"], by_id["b"]["geo_precision"]) == (
+        "old:Ngu Hanh Son/Khue My",
+        "ward",
+    )
+    assert by_id["c"]["ward_new"] == "old:Khue My"
+    assert (by_id["d"]["ward_new"], by_id["d"]["geo_precision"]) == ("unknown", "unknown")
+    assert by_id["d"]["legal_status"] == "unknown"
+    assert all(r["cluster_id"] == r["listing_id"] for r in out)
+
+
+def test_columns_exact(tmp_path: Path) -> None:
+    _, out = _export(tmp_path, [_row("x")])
+    assert list(out[0]) == sorted(TRAIN_COLUMNS)  # keys are written sorted
+    assert set(out[0]) == set(TRAIN_COLUMNS)

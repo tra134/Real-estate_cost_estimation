@@ -8,6 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from dnprice.audit.pii import audit_bronze
+from dnprice.gold.export import DEFAULT_OUT, export_training
 from dnprice.ingest.client import PoliteClient
 from dnprice.ingest.counter import connect, count_source
 from dnprice.ingest.crawl import DetailSource, run_crawl
@@ -15,6 +16,8 @@ from dnprice.ingest.frontier import Frontier
 from dnprice.ingest.mogi import MogiSource
 from dnprice.ingest.muaban import MuabanSource
 from dnprice.ingest.sources import SOURCES
+from dnprice.parse.registry import default_parsers
+from dnprice.silver.build import DEFAULT_SILVER, build_current, build_silver
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 DEFAULT_DB = Path("data/state/listing_counts.db")
@@ -43,7 +46,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--source", help="only this source")
     audit.add_argument("--root", type=Path, default=DEFAULT_BRONZE)
     audit.add_argument("--sample", type=int, help="scan a random sample of N files")
+    silver = commands.add_parser("silver", help="parse one Bronze day into Silver tables")
+    silver.add_argument("--ds", help="partition date YYYY-MM-DD (default: today, UTC)")
+    silver.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
+    silver.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    gold = commands.add_parser("gold-export", help="write the training file from Silver")
+    gold.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    gold.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
+
+    if args.command == "silver":
+        return _run_silver(
+            args.bronze, args.silver, args.ds or datetime.now(UTC).date().isoformat()
+        )
+
+    if args.command == "gold-export":
+        return _run_gold_export(args.silver, args.out)
 
     if args.command == "audit-pii":
         return _run_audit_pii(args.root, args.ds, args.source, args.sample)
@@ -99,6 +117,23 @@ def _run_crawl(args: argparse.Namespace) -> int:
         frontier.close()
     print(report.format())
     return 0 if report.ok else 1
+
+
+def _run_silver(bronze: Path, silver: Path, ds: str) -> int:
+    report = build_silver(bronze, silver, ds, default_parsers())
+    print(report.format())
+    current = build_current(silver)
+    print(f"listings_current: {current}")
+    return 0 if report.ok else 1
+
+
+def _run_gold_export(silver: Path, out: Path) -> int:
+    if not (silver / "listings_current" / "part.jsonl.gz").exists():
+        print(f"no listings_current under {silver}; run `dn silver` first")
+        return 1
+    print(export_training(silver, out).format())
+    print(f"wrote {out}")
+    return 0
 
 
 def _run_audit_pii(root: Path, ds: str | None, source: str | None, sample: int | None) -> int:

@@ -119,7 +119,7 @@ The screenshots are only two update runs and don't establish BKPrice's overall a
 |---|---|---|
 | Orchestration | **Airflow 3**, LocalExecutor, asset-triggered DAGs | Prefect, Dagster, Celery |
 | Lake | Parquet on local disk (via `fsspec`, so moving to S3-compatible storage is a config change), backed up nightly | MinIO, Iceberg, Delta, Spark |
-| Transforms | **DuckDB SQL + Polars** | dbt (revisit if SQL models exceed ~20) |
+| Transforms | Phases 0-1: **stdlib Python writing gzip JSONL** (no pandas on the laptop); from phase 2 **DuckDB SQL + Polars** | dbt (revisit if SQL models exceed ~20) |
 | Crawl state | **SQLite frontier file** in phases 0-1, Postgres table from phase 2 (§5.6) | Kafka, Redis, Debezium |
 | Data quality | **Pandera** + custom volume/parse audits | Great Expectations |
 | Data versioning | Immutable partitions + manifest hash logged to MLflow | DVC |
@@ -245,6 +245,8 @@ Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)
 Core fields: `listing_id, source, source_url, first_seen_at, last_seen_at, posted_at, property_type, price_vnd, area_m2, price_per_m2, frontage_m, road_width_m, alley_flag, bedrooms, bathrooms, floors, direction, legal_status, furniture, title, description, ward_new, ward_old, address_raw, lat, lon, geo_precision, h3_r9, image_count, cluster_id, parser_version`.
 
 Derived tables are pure functions of observations and are rebuilt, which is why no table format is needed.
+
+**Phases 0-1 storage:** Silver and Gold are gzip JSON Lines (`.jsonl.gz`, deterministic bytes) written with the standard library, so the laptop needs no pandas or pyarrow; `dnprice.ml.train` reads them (and parquet) in Colab/CI. Only `listing_observations` and `listings_current` exist so far, and `cluster_id = listing_id` until dedup lands, so reposts are not yet grouped in splits.
 
 **Dedup:** block on ward + type + area bucket, then match on price, geo distance and text similarity. Assign new listings to existing clusters incrementally. Reclustering from scratch changes IDs and silently corrupts group splits.
 

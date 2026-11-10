@@ -1,6 +1,6 @@
 """Evaluate the baselines on walk-forward (or provisional grouped) folds and write a report.
 
-Usage: python -m dnprice.ml.train (--data gold.parquet | --synthetic N) --out DIR
+Usage: python -m dnprice.ml.train (--data train.jsonl.gz|gold.parquet | --synthetic N) --out DIR
 Runs on a CPU in seconds, so it works in free Colab and in CI.
 """
 
@@ -53,6 +53,18 @@ def data_hash(df: pd.DataFrame) -> str:
     d = d[sorted(d.columns)]
     h = pd.util.hash_pandas_object(d, index=False).to_numpy()
     return hashlib.sha256(h.tobytes()).hexdigest()
+
+
+def load_frame(path: Path) -> pd.DataFrame:
+    """Read a Gold file: parquet, or the laptop's gzip JSON Lines (`.jsonl`, `.jsonl.gz`)."""
+    if path.suffix == ".parquet":
+        return pd.read_parquet(path)
+    # dtype=False: keep ids as text and leave dates alone, so conversion is explicit below
+    df = pd.read_json(path, lines=True, dtype=False)
+    df["first_seen_at"] = pd.to_datetime(df["first_seen_at"], utc=True).dt.tz_localize(None)
+    for col in ("area_m2", "price_vnd", "bedrooms", "floors", "frontage_m", "road_width_m"):
+        df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+    return df
 
 
 def git_sha() -> str | None:
@@ -120,7 +132,7 @@ def run(df: pd.DataFrame, config: TrainConfig | None = None) -> dict[str, Any]:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dnprice.ml.train", description=__doc__)
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--data", type=Path, help="Gold parquet file")
+    src.add_argument("--data", type=Path, help="Gold file: .parquet, .jsonl.gz or .jsonl")
     src.add_argument("--synthetic", type=int, metavar="N", help="use N synthetic rows")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--seed", type=int, default=0)
@@ -128,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.data is not None:
-        df = pd.read_parquet(args.data)
+        df = load_frame(args.data)
         source = str(args.data)
     else:
         print("WARNING: using SYNTHETIC data; these numbers say nothing about real prices.")
