@@ -37,7 +37,6 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 
 ### Known issues
 
-- `.claude/hooks/git-guard.sh` wrongly blocks a push chained with a command that mentions `main`. Run `git push` as its own command
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
 - `dn count` uses its own small SQLite file and is separate from the frontier
 
