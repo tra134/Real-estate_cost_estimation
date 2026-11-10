@@ -1,0 +1,34 @@
+name: ML smoke
+
+# Catches regressions in the training code on synthetic data. It says nothing about real accuracy.
+on:
+  pull_request:
+    paths:
+      - "src/dnprice/ml/**"
+      - "tests/ml/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/ml-smoke.yml"
+  push:
+    branches: [main]
+
+concurrency:
+  group: ml-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group ml
+      - run: uv run mypy src/dnprice/ml/*.py
+      - run: uv run pytest tests/ml
+      - run: uv run python -m dnprice.ml.train --synthetic 3000 --out /tmp/ml-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ml-smoke-report
+          path: /tmp/ml-out/report.json
