@@ -23,9 +23,11 @@ _PHONE = re.compile(
     rf"|\(?02{_SEP}\d{_EIGHT_DIGITS}"  # (0236) 3000 000
     r")(?![.,]?\d)"
 )
+# Sites often show only a prefix ("0332 66****"); the prefix still narrows down a person.
+_PARTIAL_PHONE = re.compile(r"(?<![\d.,])(?:\+84|0)[\d\s.]{3,10}\*{3,}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _CONTACT_ATTRIBUTE = re.compile(
-    r'\sdata-[a-z-]*(?:phone|mobile|zalo)[a-z-]*="[^"]*"', re.IGNORECASE
+    r'\sdata-[a-z-]*(?:phone|mobile|zalo|tel)[a-z-]*="[^"]*"', re.IGNORECASE
 )
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
@@ -36,13 +38,20 @@ _CONTACT_TOKENS = {
 
 
 def scrub_text(text: str) -> str:
-    """Mask phone numbers and email addresses in free text."""
-    return _EMAIL.sub(EMAIL_MASK, _PHONE.sub(PHONE_MASK, text))
+    """Mask phone numbers (full or partly hidden) and emails, and drop contact attributes.
+
+    Free text inside JSON can itself be HTML (listing descriptions are), and sites put
+    encrypted phone numbers in attributes such as `data-phone-enc`, which the page decrypts.
+    So attribute removal belongs here, not only in `scrub_html`.
+    """
+    text = _CONTACT_ATTRIBUTE.sub("", text)
+    text = _PARTIAL_PHONE.sub(PHONE_MASK, _PHONE.sub(PHONE_MASK, text))
+    return _EMAIL.sub(EMAIL_MASK, text)
 
 
 def scrub_html(html: str) -> str:
     """Remove contact data attributes, then mask contact details in the rest of the page."""
-    return scrub_text(_CONTACT_ATTRIBUTE.sub("", html))
+    return scrub_text(html)
 
 
 def scrub_payload(value: Any) -> Any:
@@ -58,7 +67,12 @@ def scrub_payload(value: Any) -> Any:
 
 def contains_pii(text: str) -> bool:
     """Audit check: True if unmasked contact details are present."""
-    return bool(_PHONE.search(text) or _EMAIL.search(text))
+    return bool(
+        _PHONE.search(text)
+        or _PARTIAL_PHONE.search(text)
+        or _EMAIL.search(text)
+        or _CONTACT_ATTRIBUTE.search(text)
+    )
 
 
 def is_contact_key(key: str) -> bool:

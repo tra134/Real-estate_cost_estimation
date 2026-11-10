@@ -89,3 +89,24 @@ def test_contains_pii_detects_unmasked_details() -> None:
     assert contains_pii("Gọi 0900000000")
     assert contains_pii("a@example.com")
     assert not contains_pii(f"Gọi {PHONE_MASK}, giá 3 tỷ")
+
+
+@pytest.mark.parametrize("text", ["0332 66****", "033266****", "0905.123.***", "+84 905 ***"])
+def test_masks_partly_hidden_phones(text: str) -> None:
+    assert contains_pii(f"Gọi {text} nhé")
+    result = scrub_text(f"Gọi {text} nhé")
+    assert PHONE_MASK in result
+    assert not any(ch.isdigit() for ch in result)
+
+
+def test_drops_encrypted_phone_attribute_inside_json_text() -> None:
+    body = '<span class="phone-hidden" data-phone-enc="AbC123/x+y=">[PHONE]</span>'
+    assert contains_pii(body)
+    cleaned = scrub_payload({"body": body})
+    assert "data-phone-enc" not in cleaned["body"]
+    assert not contains_pii(cleaned["body"])
+
+
+def test_partial_phone_rule_leaves_prices_and_areas() -> None:
+    text = "Giá 3,5 tỷ, diện tích 101 m², hẻm 3 m, 2 tầng"
+    assert scrub_text(text) == text
