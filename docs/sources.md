@@ -34,7 +34,7 @@ A dropped source stays dropped unless the site offers permitted access, such as 
 | Frontage | Yes | Yes |
 | Road or alley width | Not detected | Yes |
 | Direction | Not detected | Not detected |
-| Coordinates | Possibly (2 markers, to confirm) | Not detected |
+| Coordinates | **No** (checked 2026-11-10) | Not detected |
 | Stable listing ID | Yes | Yes |
 | Phone-like strings in visible text | Yes, must scrub | Yes, must scrub |
 
@@ -57,6 +57,6 @@ Terms can change without notice, so re-check every source before any public rele
 ## Still to do
 
 - [ ] Count new Da Nang listings per day on Mogi and Muaban for 7 days
-- [ ] Confirm whether Mogi exposes coordinates
+- [x] Confirm whether Mogi exposes coordinates: it does not. The only latitude/longitude on a detail page are Mogi's own head-office address in the site-wide JSON-LD block, which is dropped. Location must come from the address text (ward, district, street) and geocoding
 - [ ] Confirm the listing page structure on Meeyland and Alonhadat if more volume is needed
 - [ ] Consider asking Mogi and Muaban for permission before any public release
