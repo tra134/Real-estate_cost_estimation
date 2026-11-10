@@ -54,21 +54,37 @@ def test_validity_drops_are_counted(tmp_path: Path) -> None:
 def test_ward_fallback_and_geo_precision(tmp_path: Path) -> None:
     rows = [
         _row("a", ward_new="Hai Chau", street="Le Duan"),
-        _row("b", ward_old="Khue My", district_old="Ngu Hanh Son"),
-        _row("c", ward_old="Khue My"),
+        _row("b", ward_old="Nowhere", district_old="Ngu Hanh Son"),
+        _row("c", ward_old="Nowhere"),
         _row("d"),
     ]
     _, out = _export(tmp_path, rows)
     by_id = {r["listing_id"]: r for r in out}
     assert (by_id["a"]["ward_new"], by_id["a"]["geo_precision"]) == ("Hai Chau", "street")
     assert (by_id["b"]["ward_new"], by_id["b"]["geo_precision"]) == (
-        "old:Ngu Hanh Son/Khue My",
+        "old:Ngu Hanh Son/Nowhere",
         "ward",
     )
-    assert by_id["c"]["ward_new"] == "old:Khue My"
+    assert by_id["c"]["ward_new"] == "old:Nowhere"
     assert (by_id["d"]["ward_new"], by_id["d"]["geo_precision"]) == ("unknown", "unknown")
     assert by_id["d"]["legal_status"] == "unknown"
     assert all(r["cluster_id"] == r["listing_id"] for r in out)
+
+
+def test_ward_map_is_used_and_counted(tmp_path: Path) -> None:
+    rows = [
+        _row("src", ward_new="Hải Châu", ward_old="Khuê Mỹ", district_old="Ngũ Hành Sơn"),
+        _row("map", ward_old="Khuê Mỹ", district_old="Ngũ Hành Sơn"),
+        _row("fb", ward_old="Bắc Mỹ An", district_old="Ngũ Hành Sơn"),
+        _row("none"),
+    ]
+    report, out = _export(tmp_path, rows)
+    by_id = {r["listing_id"]: r["ward_new"] for r in out}
+    assert by_id["src"] == "Hải Châu"  # the source's own value wins over the map
+    assert by_id["map"] == "Ngũ Hành Sơn"
+    assert by_id["fb"] == "old:Ngũ Hành Sơn/Bắc Mỹ An"
+    assert dict(report.ward_paths) == {"source": 1, "mapped": 1, "fallback": 1, "none": 1}
+    assert "source=1 mapped=1 fallback=1 none=1" in report.format()
 
 
 def test_columns_exact(tmp_path: Path) -> None:

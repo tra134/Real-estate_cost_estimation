@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from dnprice.jsonl import read_jsonl_gz, write_jsonl_gz
+from dnprice.silver.wards import map_ward
 
 DEFAULT_OUT = Path("data/gold/train.jsonl.gz")
 
@@ -39,10 +40,21 @@ class ExportReport:
     rows_in: int = 0
     rows_out: int = 0
     dropped: Counter[str] = field(default_factory=Counter)
+    # Where each exported row's ward came from: the source's own new ward, the old-to-new map,
+    # the `old:` fallback (unmapped name), or nothing ("none"). A high `fallback` count means
+    # the ward map is missing names.
+    ward_paths: Counter[str] = field(default_factory=Counter)
 
     def format(self) -> str:
         drops = ", ".join(f"{k}={v}" for k, v in sorted(self.dropped.items())) or "none"
-        return f"gold export: in={self.rows_in} out={self.rows_out} dropped: {drops}"
+        w = self.ward_paths
+        wards = (
+            f"source={w['source']} mapped={w['mapped']} fallback={w['fallback']} none={w['none']}"
+        )
+        return (
+            f"gold export: in={self.rows_in} out={self.rows_out} dropped: {drops}\n"
+            f"  ward_new from: {wards}"
+        )
 
 
 def export_training(silver_root: Path, out_path: Path) -> ExportReport:
@@ -55,7 +67,9 @@ def export_training(silver_root: Path, out_path: Path) -> ExportReport:
         if reason:
             report.dropped[reason] += 1
         else:
-            rows.append(_to_training_row(row))
+            training, path = _to_training_row(row)
+            rows.append(training)
+            report.ward_paths[path] += 1
     rows.sort(key=lambda r: str(r["listing_id"]))
     report.rows_out = write_jsonl_gz(out_path, rows)
     return report
@@ -84,15 +98,26 @@ def _ward_old_key(row: dict[str, Any]) -> str | None:
     return f"old:{district}/{row['ward_old']}" if district else f"old:{row['ward_old']}"
 
 
-def _to_training_row(row: dict[str, Any]) -> dict[str, Any]:
-    ward = row.get("ward_new") or _ward_old_key(row)
+def _resolve_ward(row: dict[str, Any]) -> tuple[str | None, str]:
+    """Pick the ward and say how: the source's value, the old-to-new map, or the `old:` key."""
+    if row.get("ward_new"):
+        return str(row["ward_new"]), "source"
+    mapped = map_ward(row.get("district_old"), row.get("ward_old"))
+    if mapped:
+        return mapped, "mapped"
+    old = _ward_old_key(row)
+    return (old, "fallback") if old else (None, "none")
+
+
+def _to_training_row(row: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    ward, path = _resolve_ward(row)
     if row.get("street"):
         precision = "street"
     elif ward:
         precision = "ward"
     else:
         precision = "unknown"
-    return {
+    training = {
         "listing_id": row["listing_id"],
         "cluster_id": row["listing_id"],
         "first_seen_at": row["first_seen_at"],
@@ -107,3 +132,4 @@ def _to_training_row(row: dict[str, Any]) -> dict[str, Any]:
         "legal_status": row.get("legal_status") or "unknown",
         "geo_precision": precision,
     }
+    return training, path
