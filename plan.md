@@ -10,27 +10,28 @@
 
 ## Current status and next steps (start here)
 
-**For any agent picking up this work.** Last updated 2026-11-09. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
+**For any agent picking up this work.** Last updated 2026-11-10. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
-**The owner's current goal is to finish the codebase first.** Scheduling and backup are postponed (`docs/later.md`). Do not enable the daily timer or set up accounts unless the owner asks.
+**The owner's current goal is to finish the codebase first.** Scheduling and backup are postponed (`docs/later.md`). Do not enable the daily timer or set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
 
 ### Done
 
-- `main` has this plan, `.gitignore` and `docs/sources.md` (PR #1)
-- `feat/crawler-foundation`, rebased onto `main` and **local only**, has `PoliteClient`, contact scrubber, daily counter (`dn count`), tests and CI
-- Source decision: **Mogi and Muaban** are approved, Batdongsan and Nhatot are dropped, Meeyland and Alonhadat are on hold (`docs/sources.md`)
-- One baseline count is saved: Mogi 150 listings (stopped at the 10-page limit), Muaban 179 (all of its Da Nang house listings)
+- `main` has the plan, `docs/sources.md`, a README with design diagrams, and CI (`ci.yml`, plus `ml-smoke.yml` for ML code)
+- Crawl foundation: `PoliteClient`, contact scrubber, daily counter (`dn count`) (PR #2)
+- Frontier (§5.6) in SQLite with retry and dead-letter states, and the Bronze writer. Bronze is written on every fetch, so daily history is kept (PR #4)
+- PII audit `dn audit-pii` (PR #3). The scrubber also removes encrypted (`data-phone-enc`) and partly hidden phone numbers (PR #6)
+- `dn crawl --source mogi|muaban` with a shared crawl loop (PRs #7, #8). Stored payloads are reduced to the listing itself, and seller names are removed
+- Parser fixtures: 20 Mogi and 22 Muaban scrubbed samples in `tests/fixtures/`
+- ML baselines (ward × type median, Ridge), walk-forward split, Colab notebook, verified in a Colab runtime on synthetic data (PR #5)
+- **Phase 0 check, adapted (2026-11-10):** a manual run wrote scrubbed Bronze for both sources, a re-run left existing files byte-identical with no duplicates, and the audit passed (20 files, 0 hits). Daily growth and restore wait for `docs/later.md`
+- Finding: neither source gives listing coordinates, so geocoding (§3.4) is the main location risk
 
 ### Do next, in order
 
-1. **Merge the foundation.** Sync is done: the branch is rebased and tests, lint and type checks pass. With the owner's approval, push `feat/crawler-foundation` and open a PR. Every later branch needs this code, so it should be on `main` before step 2
-2. **Build the frontier** (§5.6) with its retry and dead-letter states
-3. **Build the Mogi crawler** on `feat/mogi-crawler`: discover listings, fetch detail pages through `PoliteClient`, scrub with `scrub_html`, write to `data/bronze/source=mogi/dt=YYYY-MM-DD/` (§5.2). Stay off the paths listed in `docs/sources.md`
-4. **Build the Muaban crawler** on `feat/muaban-crawler`: extract the page JSON, pass it through `scrub_payload`, and store that JSON rather than the page, because `scrub_html` can't see inside embedded JSON
-5. **Add the PII audit** (§5.2) that scans stored Bronze and fails on any hit
-6. **Add parser fixtures** (§13): 20+ scrubbed samples per source, with no real phone numbers or names committed
-7. **Phase 0 check, adapted while the timer is off:** a manual `dn` run writes scrubbed Bronze for both sources, a re-run for the same date is idempotent, and the PII audit passes. The daily-growth and restore parts of the exit criterion wait for `docs/later.md`
-8. **Continue with phase 1** (§11): parser, normalizers, address map, geocode, state tables, dedup, write-audit-publish
+1. **Phase 1** (§11), starting with the parser: Bronze payload → common schema (§5.3), versioned, tested on the fixtures. Mogi: offer JSON-LD + attribute table. Muaban: `price`, `parameters`, `address`, `merge_address`
+2. Normalizers (price units, area, legal status), the old ↔ new ward map (§3.3), then geocoding with a cache
+3. State tables (observations, versions, current), dedup clusters, write-audit-publish with the §5.4 audits and a fault-injection test
+4. A Gold export to `train.parquet` in the `dnprice.ml.schema` columns, uploaded to Google Drive for the Colab notebook
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
 
@@ -38,7 +39,8 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 
 - `.claude/hooks/git-guard.sh` wrongly blocks a push chained with a command that mentions `main`. Run `git push` as its own command
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
-- `dn count` uses a small SQLite file as a temporary measure. It doesn't replace the frontier
+- `dn count` uses its own small SQLite file and is separate from the frontier
+- The guard reads the main checkout's branch, so commits from a git worktree are blocked. Commit from the main folder
 
 ---
 
