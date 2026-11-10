@@ -98,3 +98,43 @@ def test_main_writes_report(tmp_path: Path) -> None:
     assert report["split"] in {"walk_forward", "grouped_kfold"}
     assert set(report["models"]) == {"global_median", "ward_type_median", "ridge_hedonic"}
     assert (out / "ridge_hedonic.joblib").exists()
+
+
+def test_train_columns_match_schema() -> None:
+    from dnprice.gold.export import TRAIN_COLUMNS
+    from dnprice.ml.schema import COLUMNS
+
+    assert list(TRAIN_COLUMNS) == list(COLUMNS)
+
+
+def _write_jsonl(df: pd.DataFrame, path: Path) -> None:
+    from dnprice.jsonl import write_jsonl_gz
+
+    rows = df.assign(first_seen_at=df["first_seen_at"].dt.strftime("%Y-%m-%dT%H:%M:%S+00:00"))
+    write_jsonl_gz(path, rows.astype(object).where(rows.notna(), None).to_dict("records"))
+
+
+def test_load_frame_jsonl_matches_source(tmp_path: Path) -> None:
+    from dnprice.ml.train import load_frame
+
+    df = make_synthetic(300, seed=5)
+    path = tmp_path / "train.jsonl.gz"
+    _write_jsonl(df, path)
+    got = load_frame(path)
+    validate_frame(got)
+    assert len(got) == len(df)
+    assert pd.api.types.is_datetime64_any_dtype(got["first_seen_at"])
+    assert got["price_vnd"].dtype == float
+
+
+def test_main_tiny_single_day_jsonl(tmp_path: Path) -> None:
+    df = make_synthetic(60, seed=6)
+    df["first_seen_at"] = pd.Timestamp("2026-05-01 03:00")
+    df["cluster_id"] = df["listing_id"]
+    df.loc[:5, "bedrooms"] = np.nan
+    path = tmp_path / "t.jsonl.gz"
+    _write_jsonl(df, path)
+    out = tmp_path / "out"
+    assert main(["--data", str(path), "--out", str(out)]) == 0
+    report = json.loads((out / "report.json").read_text())
+    assert report["provisional"] is True and report["split"] == "grouped_kfold"
