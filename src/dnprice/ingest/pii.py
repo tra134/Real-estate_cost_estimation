@@ -61,6 +61,11 @@ def contains_pii(text: str) -> bool:
     return bool(_PHONE.search(text) or _EMAIL.search(text))
 
 
+def is_contact_key(key: str) -> bool:
+    """Public name for the denylist test, so the audit uses the same rule as the scrubber."""
+    return _is_contact_key(key)
+
+
 def _is_contact_key(key: str) -> bool:
     tokens = _CAMEL_BOUNDARY.sub("_", key).lower().replace("-", "_").split("_")
     return bool(_CONTACT_TOKENS.intersection(tokens))
