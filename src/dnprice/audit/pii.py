@@ -16,6 +16,9 @@ from typing import Any
 from dnprice.ingest.pii import EMAIL_MASK, PHONE_MASK, contains_pii, is_contact_key, scrub_text
 
 EXCERPT_RADIUS = 20
+# Top-level fields the crawler itself writes. A sha256 hex string or a timestamp can contain
+# a digit run that looks like a phone number, and none of them can hold page content.
+MACHINE_FIELDS = frozenset({"content_hash", "fetched_at", "status_code", "payload_type"})
 CONTACT_KEY_NOTE = "[contact field present]"
 
 
@@ -60,6 +63,8 @@ def audit_bronze(
         except (OSError, EOFError, ValueError):
             unreadable.append(path)
             continue
+        if isinstance(record, dict):
+            record = {k: v for k, v in record.items() if k not in MACHINE_FIELDS}
         found = [PiiHit(path, fp, ex) for fp, ex in _scan(record, "$")]
         if found:
             files_with_hits += 1

@@ -99,3 +99,28 @@ def test_fault_injection_flips_exit_code(tmp_path: Path) -> None:
     assert main(["audit-pii", "--root", str(tmp_path)]) == 0
     write(tmp_path, {"description": f"call {PHONE}"}, key="leak")
     assert main(["audit-pii", "--root", str(tmp_path)]) == 1
+
+
+def test_hash_digits_that_look_like_a_phone_are_not_a_hit(tmp_path: Path) -> None:
+    """A sha256 can contain a run such as 0905123456; the crawler's own fields are skipped."""
+
+    def save(body: str) -> None:
+        folder = tmp_path / "source=s" / "dt=2026-11-10"
+        folder.mkdir(parents=True, exist_ok=True)
+        record = {
+            "source": "s",
+            "listing_key": "1",
+            "url": "https://x.test/1",
+            "fetched_at": "2026-11-10T00:00:00+00:00",
+            "status_code": 200,
+            "content_hash": "989ed8ea74f2fa151abc0905123456a85900b1ec6d9a6b7304",
+            "payload_type": "json",
+            "payload": {"body": body},
+        }
+        with gzip.open(folder / "1.json.gz", "wt", encoding="utf-8") as handle:
+            json.dump(record, handle)
+
+    save("Nhà đẹp")
+    assert audit_bronze(tmp_path).ok
+    save("Gọi 0905123456")
+    assert not audit_bronze(tmp_path).ok
