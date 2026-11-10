@@ -26,5 +26,4 @@ Before relying on it, make sure `.venv` exists (`uv sync`) and the code is on th
 
 ## Small fixes
 
-- [ ] `.claude/hooks/git-guard.sh`: a push chained with another command that mentions `main` is wrongly blocked. It should check only the push part of the command. Pushing as its own command works
 - [ ] `plan.md` points to `plan_v1.md`, which isn't on `main`. The original is on the `plan` branch on GitHub, so either update the reference or add the file
