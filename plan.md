@@ -292,7 +292,7 @@ One table, `crawl_frontier`, gives the behaviour of BKPrice's URL pool, dedup se
 
 - **Discover** upserts listing keys, so a seen URL is never queued twice, and updates `last_seen_at`
 - **Fetch** takes pending rows (phases 0-1: one process; Postgres: `SELECT … FOR UPDATE SKIP LOCKED` so parallel tasks don't collide), so an interrupted run resumes where it stopped. Each new crawl day, `discover` returns already-fetched listings still online to `pending`, so every day gets an observation
-- **Content hash** unchanged: record the observation but skip writing a new Bronze payload
+- **Every fetch writes Bronze**, even when the content hash is unchanged. The frontier keeps only the latest sighting, so the one-file-per-listing-per-day Bronze partition is what records each daily observation for `listing_observations`. A small gzip file per listing per day is cheap at Da Nang volume. `mark_fetched` still reports whether the content changed, for the daily summary
 - **Failures** retry with exponential backoff, become `dead` after N attempts, and appear in the daily summary and a manual replay DAG
 - Never clear this state between runs. Bronze and the frontier are the replay guarantee
 
