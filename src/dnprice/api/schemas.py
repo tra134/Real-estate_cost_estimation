@@ -1,0 +1,90 @@
+"""Request and response models. Mirrors `web/src/api/types.ts`; keep the two in sync."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+PropertyType = Literal["house", "apartment", "land", "villa", "shophouse"]
+LegalStatus = Literal["so_do", "so_hong", "so_chung", "hdmb", "dang_cho_so", "other"]
+
+
+class PredictRequest(BaseModel):
+    property_type: PropertyType
+    ward_new: str = Field(min_length=1)
+    area_m2: float = Field(gt=0)
+    street: str | None = None
+    frontage_m: float | None = Field(default=None, gt=0)
+    road_width_m: float | None = Field(default=None, gt=0)
+    floors: int | None = Field(default=None, ge=0)
+    bedrooms: int | None = Field(default=None, ge=0)
+    legal_status: LegalStatus | None = None
+
+
+class PriceFactor(BaseModel):
+    name: str
+    effect_vnd: float
+
+
+class Comparable(BaseModel):
+    listing_id: str
+    source_url: str
+    title: str
+    property_type: PropertyType
+    ward_new: str
+    area_m2: float
+    price_vnd: float
+    first_seen_at: str
+
+
+class PredictResponse(BaseModel):
+    price_vnd: float
+    interval_low_vnd: float
+    interval_high_vnd: float
+    interval_level: float
+    price_per_m2_vnd: float
+    model_version: str
+    factors: list[PriceFactor]
+    comparables: list[Comparable]
+
+
+class WardMarket(BaseModel):
+    ward_new: str
+    property_type: PropertyType
+    listings: int
+    median_price_per_m2_vnd: float
+    change_28d: float | None
+
+
+class TrendPoint(BaseModel):
+    date: str
+    property_type: PropertyType
+    median_price_per_m2_vnd: float
+    listings: int
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=2000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=20)
+
+
+class ChatListing(BaseModel):
+    listing_id: str
+    title: str
+    ward_new: str | None
+    property_type: str
+    price_vnd: float
+    area_m2: float
+    source_url: str | None
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    mode: Literal["llm", "offline"]
+    model: str | None
+    listing_ids: list[str]
+    listings: list[ChatListing]
+    notice: str | None

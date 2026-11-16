@@ -2,9 +2,10 @@ import { useState } from "react";
 import { usingMock } from "./api/client";
 import PredictPage from "./pages/PredictPage";
 import MarketPage from "./pages/MarketPage";
+import ChatPage from "./pages/ChatPage";
 import "./App.css";
 
-type Tab = "predict" | "market";
+type Tab = "predict" | "market" | "chat";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("predict");
@@ -21,8 +22,11 @@ export default function App() {
         <button role="tab" aria-selected={tab === "market"} onClick={() => setTab("market")}>
           Thị trường
         </button>
+        <button role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
+          Hỏi đáp
+        </button>
       </div>
-      <main>{tab === "predict" ? <PredictPage /> : <MarketPage />}</main>
+      <main>{tab === "predict" ? <PredictPage /> : tab === "market" ? <MarketPage /> : <ChatPage />}</main>
     </div>
   );
 }

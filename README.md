@@ -62,7 +62,15 @@ Training on real data happens in Google Colab: see [`notebooks/README.md`](noteb
 cd web && npm install && npm run dev
 ```
 
-Set `VITE_API_URL` to use a real backend; otherwise the app uses mock data.
+Without a backend the app uses mock data. To use the real API, start it from the repo root, then point the app at it:
+
+```bash
+uv sync --extra api --extra rag
+uv run dn serve                      # http://127.0.0.1:8000
+echo 'VITE_API_URL=http://127.0.0.1:8000' > web/.env
+```
+
+Restart `npm run dev` after changing `web/.env`. Details: [`docs/api.md`](docs/api.md).
 
 ## Design
 

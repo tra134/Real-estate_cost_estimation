@@ -18,6 +18,10 @@ dn = "dnprice.cli:main"
 rag = [
     "anthropic>=2.9.0",
 ]
+api = [
+    "fastapi>=0.163.1",
+    "uvicorn>=0.54.0",
+]
 
 [dependency-groups]
 dev = [
