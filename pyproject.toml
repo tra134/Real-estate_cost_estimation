@@ -12,6 +12,13 @@ dependencies = [
 [project.scripts]
 dn = "dnprice.cli:main"
 
+# The advisor's LLM layer. Not installed by a plain `uv sync`; without it the advisor still runs
+# in offline mode. Install with `uv sync --extra rag`.
+[project.optional-dependencies]
+rag = [
+    "anthropic>=2.9.0",
+]
+
 [dependency-groups]
 dev = [
     "mypy>=1.10",
@@ -61,4 +68,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["pandas.*", "sklearn.*", "pyarrow.*", "joblib.*"]
+ignore_missing_imports = true
+
+# `anthropic` is only in the optional `rag` extra and is imported lazily inside functions, so the
+# default CI env (no extras) must not fail on it.
+[[tool.mypy.overrides]]
+module = "anthropic.*"
 ignore_missing_imports = true

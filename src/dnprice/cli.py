@@ -55,7 +55,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     gold = commands.add_parser("gold-export", help="write the training file from Silver")
     gold.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
     gold.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    rag = commands.add_parser("rag-search", help="search listings (advisor retrieval layer)")
+    rag.add_argument("--q", default=None)
+    rag.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    rag.add_argument("--ward", action="append", default=[])
+    rag.add_argument("--type", dest="ptype", default=None)
+    rag.add_argument("--min-price", type=float, default=None)
+    rag.add_argument("--max-price", type=float, default=None)
+    rag.add_argument("--k", type=int, default=8)
     args = parser.parse_args(argv)
+
+    if args.command == "rag-search":
+        return _run_rag_search(args)
 
     if args.command == "silver":
         return _run_silver(
@@ -73,6 +84,26 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     ds = args.ds or datetime.now(LOCAL_TZ).date().isoformat()
     return _run_count(ds, args.max_pages, args.db)
+
+
+def _run_rag_search(args: argparse.Namespace) -> int:
+    from dnprice.rag.search import Retriever, SearchFilters
+
+    retriever = Retriever.from_silver(args.silver)
+    filters = SearchFilters(
+        property_type=args.ptype,
+        wards=args.ward,
+        min_price_vnd=args.min_price,
+        max_price_vnd=args.max_price,
+    )
+    results = retriever.search_listings(args.q, filters, k=args.k)
+    print(f"{len(retriever)} documents, {len(results)} results")
+    for r in results:
+        print(
+            f"{r['score']:8.3f}  {r['price_vnd'] / 1e9:6.2f} ty  {r['area_m2']:6.1f} m2  "
+            f"{r['ward'] or '?'}  {r['title'][:60]}"
+        )
+    return 0
 
 
 def _run_count(ds: str, max_pages: int, db_path: Path) -> int:
