@@ -29,14 +29,17 @@
 - First real crawl: 361 listings (Mogi 180, Muaban 181), 100% parsed, PII audit clean
 - **First baselines on real data, run in Colab** (`docs/experiments.md` #001, provisional): ward × type median MdAPE 0.220, Ridge 0.250. Training data and run summary are in Google Drive `dnprice/`
 - Old ↔ new ward map (§3.3, PR #19): `src/dnprice/reference/ward_map_danang.csv`, matching every pair seen on Muaban. Run #002: ward × type median 0.200, Ridge 0.224 (both better, control unchanged)
-- Dedup clusters across sources (§5.3): `src/dnprice/silver/clusters.py` builds `property_clusters` with incremental, stable IDs, so a property listed on both sites stays in one split side (PR #?). On the 361 real listings: 26 joined (17 text, 9 structured), 21 multi-listing clusters, 7 spanning both sites
+- Dedup clusters across sources (§5.3): `src/dnprice/silver/clusters.py` builds `property_clusters` with incremental, stable IDs, so a property listed on both sites stays in one split side (PR #21). On the 361 real listings: 26 joined (17 text, 9 structured), 21 multi-listing clusters, 7 spanning both sites
+- Road width and floors mined from listing text (PR #22): `src/dnprice/parse/text_features.py`, page fields win, None when unsure; parsers v2. On the 361 real listings road_width_m 0 → 113 rows, Mogi floors 0 → 70, Muaban floors 155 → 171; hand-check ≈95% road width, no wrong floors in 19
+- `listing_versions` (PR #23): new row when price, area or text changes, rebuilt by `dn silver`
+- Geocoding groundwork (PR #24): `docs/geocoding.md` recommends an offline street-centroid table from an OSM Da Nang extract (street + ward is the ceiling; free, no network), Goong as a later fallback once its caching terms are confirmed; `src/dnprice/geo/geocode.py` has a cached, provider-agnostic geocoder. No provider is wired in yet
+- §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding
 
 ### Do next, in order
 
-1. Re-run the baselines in Colab with dedup clusters (run #003) to measure how much near-duplicates flattered the scores
-2. Geocoding with a cache (§3.4), and mine road width and floors from descriptions
-3. State tables (observations, versions, current), write-audit-publish with the §5.4 audits and a fault-injection test
-4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation becomes possible, then the O1–O4 experiments (§6.4)
+1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
+2. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
+3. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
 
@@ -251,7 +254,7 @@ Core fields: `listing_id, source, source_url, first_seen_at, last_seen_at, poste
 
 Derived tables are pure functions of observations and are rebuilt, which is why no table format is needed.
 
-**Phases 0-1 storage:** Silver and Gold are gzip JSON Lines (`.jsonl.gz`, deterministic bytes) written with the standard library, so the laptop needs no pandas or pyarrow; `dnprice.ml.train` reads them (and parquet) in Colab/CI. `listing_observations`, `listings_current` and `property_clusters` exist so far. `property_clusters` is built by `dn silver` after `listings_current`, and Gold takes `cluster_id` from it, so reposts are grouped in splits.
+**Phases 0-1 storage:** Silver and Gold are gzip JSON Lines (`.jsonl.gz`, deterministic bytes) written with the standard library, so the laptop needs no pandas or pyarrow; `dnprice.ml.train` reads them (and parquet) in Colab/CI. `listing_observations`, `listings_current`, `listing_versions` and `property_clusters` exist so far. `property_clusters` is built by `dn silver` after `listings_current`, and Gold takes `cluster_id` from it, so reposts are grouped in splits.
 
 **Dedup:** block on ward + type + area bucket, then match on price, geo distance and text similarity. Assign new listings to existing clusters incrementally. Reclustering from scratch changes IDs and silently corrupts group splits.
 
