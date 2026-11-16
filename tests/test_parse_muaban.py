@@ -80,7 +80,7 @@ def test_hand_checked_villa(parsed: dict[str, ParsedListing]) -> None:
     assert r.ward_new == "Ngũ Hành Sơn"
     assert r.street == "Đường Vũ Duy Đoán"
     assert r.posted_at == "2026-11-10T00:00:14.715158+07:00"
-    assert r.road_width_m is None
+    assert r.road_width_m == 7.5  # mined from the description
 
 
 def test_hand_checked_house_lien_chieu(parsed: dict[str, ParsedListing]) -> None:
@@ -148,3 +148,27 @@ def test_payload_is_not_mutated() -> None:
     before = copy.deepcopy(rec)
     parse_muaban(rec)
     assert rec == before
+
+
+def test_text_fills_road_width_and_floors_when_page_has_none() -> None:
+    row = parse_muaban(
+        minimal(price=3e9, body="Bán nhà 3 tầng, đường 5m5 thông thoáng", title="Bán nhà")
+    )
+    assert row.property_type == "house"
+    assert (row.road_width_m, row.floors) == (5.5, 3)
+
+
+def test_page_floors_win_over_text() -> None:
+    row = parse_muaban(
+        minimal(
+            price=3e9,
+            body="nhà 4 tầng",
+            parameters=[{"label": "Tổng số tầng", "value": "2"}],
+        )
+    )
+    assert row.floors == 2
+
+
+def test_text_without_numbers_leaves_both_none() -> None:
+    row = parse_muaban(minimal(price=3e9, body="nhà đẹp, cách đường lớn 50m"))
+    assert (row.road_width_m, row.floors) == (None, None)
