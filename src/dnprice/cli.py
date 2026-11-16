@@ -18,6 +18,7 @@ from dnprice.ingest.muaban import MuabanSource
 from dnprice.ingest.sources import SOURCES
 from dnprice.parse.registry import default_parsers
 from dnprice.silver.build import DEFAULT_SILVER, build_current, build_silver
+from dnprice.silver.clusters import build_clusters
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 DEFAULT_DB = Path("data/state/listing_counts.db")
@@ -124,6 +125,7 @@ def _run_silver(bronze: Path, silver: Path, ds: str) -> int:
     print(report.format())
     current = build_current(silver)
     print(f"listings_current: {current}")
+    print(build_clusters(silver).format())
     return 0 if report.ok else 1
 
 

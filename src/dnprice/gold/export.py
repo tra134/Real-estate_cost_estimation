@@ -3,9 +3,11 @@
 Written as gzip JSON Lines with the standard library, so the laptop needs no pandas;
 `dnprice.ml.train` reads it in Colab or CI.
 
-Two things are placeholders until later phases:
-- `cluster_id` equals `listing_id`. Dedup (plan section 5.3) is not built, so reposts of one
-  property count as separate clusters and a train/test split can leak near-duplicates.
+`cluster_id` comes from the `property_clusters` Silver table (dedup, plan section 5.3). A
+listing missing from the table (or no table at all) falls back to its own listing_id and is
+counted as `unclustered`.
+
+One thing is a placeholder until a later phase:
 - `geo_precision` is only "street", "ward" or "unknown", because there is no geocoding yet.
 
 Only hard validity rules run here (plan section 5.4, Outliers). Each dropped row is counted
@@ -18,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from dnprice.jsonl import read_jsonl_gz, write_jsonl_gz
-from dnprice.silver.wards import map_ward
+from dnprice.silver.clusters import read_clusters
+from dnprice.silver.wards import resolve_ward
 
 DEFAULT_OUT = Path("data/gold/train.jsonl.gz")
 
@@ -44,6 +47,8 @@ class ExportReport:
     # the `old:` fallback (unmapped name), or nothing ("none"). A high `fallback` count means
     # the ward map is missing names.
     ward_paths: Counter[str] = field(default_factory=Counter)
+    # Rows whose cluster_id fell back to the listing_id (not in property_clusters).
+    unclustered: int = 0
 
     def format(self) -> str:
         drops = ", ".join(f"{k}={v}" for k, v in sorted(self.dropped.items())) or "none"
@@ -53,13 +58,16 @@ class ExportReport:
         )
         return (
             f"gold export: in={self.rows_in} out={self.rows_out} dropped: {drops}\n"
-            f"  ward_new from: {wards}"
+            f"  ward_new from: {wards}\n"
+            f"  cluster_id from table={self.rows_out - self.unclustered} "
+            f"fallback={self.unclustered}"
         )
 
 
 def export_training(silver_root: Path, out_path: Path) -> ExportReport:
     report = ExportReport()
     rows: list[dict[str, Any]] = []
+    clusters = read_clusters(silver_root)
     current = silver_root / "listings_current" / "part.jsonl.gz"
     for row in read_jsonl_gz(current):
         report.rows_in += 1
@@ -68,6 +76,11 @@ def export_training(silver_root: Path, out_path: Path) -> ExportReport:
             report.dropped[reason] += 1
         else:
             training, path = _to_training_row(row)
+            cluster = clusters.get(str(row["listing_id"]))
+            if cluster is None:
+                report.unclustered += 1
+            else:
+                training["cluster_id"] = cluster
             rows.append(training)
             report.ward_paths[path] += 1
     rows.sort(key=lambda r: str(r["listing_id"]))
@@ -90,27 +103,8 @@ def _invalid_reason(row: dict[str, Any]) -> str | None:
     return None
 
 
-def _ward_old_key(row: dict[str, Any]) -> str | None:
-    if not row.get("ward_old"):
-        return None
-    district = row.get("district_old")
-    # district-qualified: the same old ward name exists in several districts
-    return f"old:{district}/{row['ward_old']}" if district else f"old:{row['ward_old']}"
-
-
-def _resolve_ward(row: dict[str, Any]) -> tuple[str | None, str]:
-    """Pick the ward and say how: the source's value, the old-to-new map, or the `old:` key."""
-    if row.get("ward_new"):
-        return str(row["ward_new"]), "source"
-    mapped = map_ward(row.get("district_old"), row.get("ward_old"))
-    if mapped:
-        return mapped, "mapped"
-    old = _ward_old_key(row)
-    return (old, "fallback") if old else (None, "none")
-
-
 def _to_training_row(row: dict[str, Any]) -> tuple[dict[str, Any], str]:
-    ward, path = _resolve_ward(row)
+    ward, path = resolve_ward(row)
     if row.get("street"):
         precision = "street"
     elif ward:

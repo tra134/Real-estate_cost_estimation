@@ -10,7 +10,7 @@
 
 ## Current status and next steps (start here)
 
-**For any agent picking up this work.** Last updated 2026-11-10. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
+**For any agent picking up this work.** Last updated 2026-11-17. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
 **The owner's current goal is to finish the codebase first.** Scheduling and backup are postponed (`docs/later.md`). Do not enable the daily timer or set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
 
@@ -29,12 +29,13 @@
 - First real crawl: 361 listings (Mogi 180, Muaban 181), 100% parsed, PII audit clean
 - **First baselines on real data, run in Colab** (`docs/experiments.md` #001, provisional): ward × type median MdAPE 0.220, Ridge 0.250. Training data and run summary are in Google Drive `dnprice/`
 - Old ↔ new ward map (§3.3, PR #19): `src/dnprice/reference/ward_map_danang.csv`, matching every pair seen on Muaban. Run #002: ward × type median 0.200, Ridge 0.224 (both better, control unchanged)
+- Dedup clusters across sources (§5.3): `src/dnprice/silver/clusters.py` builds `property_clusters` with incremental, stable IDs, so a property listed on both sites stays in one split side (PR #?). On the 361 real listings: 26 joined (17 text, 9 structured), 21 multi-listing clusters, 7 spanning both sites
 
 ### Do next, in order
 
-1. **Dedup clusters across sources** (§5.3): a property listed on both sites can sit in train and test at once
+1. Re-run the baselines in Colab with dedup clusters (run #003) to measure how much near-duplicates flattered the scores
 2. Geocoding with a cache (§3.4), and mine road width and floors from descriptions
-3. State tables (observations, versions, current), dedup clusters, write-audit-publish with the §5.4 audits and a fault-injection test
+3. State tables (observations, versions, current), write-audit-publish with the §5.4 audits and a fault-injection test
 4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation becomes possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
@@ -250,9 +251,11 @@ Core fields: `listing_id, source, source_url, first_seen_at, last_seen_at, poste
 
 Derived tables are pure functions of observations and are rebuilt, which is why no table format is needed.
 
-**Phases 0-1 storage:** Silver and Gold are gzip JSON Lines (`.jsonl.gz`, deterministic bytes) written with the standard library, so the laptop needs no pandas or pyarrow; `dnprice.ml.train` reads them (and parquet) in Colab/CI. Only `listing_observations` and `listings_current` exist so far, and `cluster_id = listing_id` until dedup lands, so reposts are not yet grouped in splits.
+**Phases 0-1 storage:** Silver and Gold are gzip JSON Lines (`.jsonl.gz`, deterministic bytes) written with the standard library, so the laptop needs no pandas or pyarrow; `dnprice.ml.train` reads them (and parquet) in Colab/CI. `listing_observations`, `listings_current` and `property_clusters` exist so far. `property_clusters` is built by `dn silver` after `listings_current`, and Gold takes `cluster_id` from it, so reposts are grouped in splits.
 
 **Dedup:** block on ward + type + area bucket, then match on price, geo distance and text similarity. Assign new listings to existing clusters incrementally. Reclustering from scratch changes IDs and silently corrupts group splits.
+
+**Dedup, current version:** there are no coordinates yet, so matching blocks on type + area (±2%) + price (±5%), then accepts a pair on text similarity (3-word shingle Jaccard ≥ 0.5) or on a structured rule (same ward + street, area ±1%, price ±2%, not for apartments). A new listing that bridges two clusters does not merge them. Add geo distance once geocoding (§3.4) lands.
 
 **`posted_at` caution:** listings get bumped and reposted. Treat `first_seen_at` as the event time. The first crawl's `first_seen_at` is left-censored, so mark those rows as backlog.
 
