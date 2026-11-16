@@ -12,8 +12,10 @@ between two new units maps to its `primary` unit.
 import csv
 import io
 import re
+from collections.abc import Mapping
 from functools import cache
 from importlib import resources
+from typing import Any
 
 from dnprice.parse.common import fold
 
@@ -53,3 +55,26 @@ def map_ward(district_old: str | None, ward_old: str | None) -> str | None:
         return by_pair.get((_clean(district_old), ward))
     candidates = by_ward.get(ward, set())
     return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def _ward_old_key(row: Mapping[str, Any]) -> str | None:
+    if not row.get("ward_old"):
+        return None
+    district = row.get("district_old")
+    # district-qualified: the same old ward name exists in several districts
+    return f"old:{district}/{row['ward_old']}" if district else f"old:{row['ward_old']}"
+
+
+def resolve_ward(row: Mapping[str, Any]) -> tuple[str | None, str]:
+    """Pick a Silver row's ward and say how: "source", "mapped", "fallback" or "none".
+
+    The source's own new ward wins, then the old-to-new map, then an `old:` key that at least
+    keeps unmapped old names apart.
+    """
+    if row.get("ward_new"):
+        return str(row["ward_new"]), "source"
+    mapped = map_ward(row.get("district_old"), row.get("ward_old"))
+    if mapped:
+        return mapped, "mapped"
+    old = _ward_old_key(row)
+    return (old, "fallback") if old else (None, "none")

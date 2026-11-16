@@ -91,3 +91,23 @@ def test_columns_exact(tmp_path: Path) -> None:
     _, out = _export(tmp_path, [_row("x")])
     assert list(out[0]) == sorted(TRAIN_COLUMNS)  # keys are written sorted
     assert set(out[0]) == set(TRAIN_COLUMNS)
+
+
+def test_cluster_id_from_table_with_fallback(tmp_path: Path) -> None:
+    silver = tmp_path / "silver"
+    write_jsonl_gz(silver / "listings_current" / "part.jsonl.gz", [_row("a"), _row("b")])
+    write_jsonl_gz(
+        silver / "property_clusters" / "part.jsonl.gz",
+        [{"listing_id": "a", "cluster_id": "c1"}],
+    )
+    out = tmp_path / "gold" / "train.jsonl.gz"
+    report = export_training(silver, out)
+    assert {r["listing_id"]: r["cluster_id"] for r in read_jsonl_gz(out)} == {"a": "c1", "b": "b"}
+    assert report.unclustered == 1
+    assert "table=1 fallback=1" in report.format()
+
+
+def test_cluster_id_falls_back_without_table(tmp_path: Path) -> None:
+    report, out = _export(tmp_path, [_row("a"), _row("b")])
+    assert [r["cluster_id"] for r in out] == ["a", "b"]
+    assert report.unclustered == 2
