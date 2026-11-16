@@ -3,7 +3,7 @@
 > An automated, self-evaluating valuation pipeline for Da Nang listings:
 > crawl → lake → features → train → gate → score → monitor, running unattended every day.
 >
-> The pipeline and the model are the product. The API, UI and RAG advisor are consumers of it and come last.
+> The pipeline and the model are the product. The API, UI and RAG advisor are consumers of it. The UI and a first RAG advisor were built early at the owner's request (2026-11-17); both stay thin until the model is trustworthy.
 > The previous plan is kept in `plan_v1.md`, including its full reading list and idea backlog.
 
 ---
@@ -33,12 +33,14 @@
 - Road width and floors mined from listing text (PR #22): `src/dnprice/parse/text_features.py`, page fields win, None when unsure; parsers v2. On the 361 real listings road_width_m 0 → 113 rows, Mogi floors 0 → 70, Muaban floors 155 → 171; hand-check ≈95% road width, no wrong floors in 19
 - `listing_versions` (PR #23): new row when price, area or text changes, rebuilt by `dn silver`
 - Geocoding groundwork (PR #24): `docs/geocoding.md` recommends an offline street-centroid table from an OSM Da Nang extract (street + ward is the ceiling; free, no network), Goong as a later fallback once its caching terms are confirmed; `src/dnprice/geo/geocode.py` has a cached, provider-agnostic geocoder. No provider is wired in yet
-- §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding- Web frontend with mock data (PR #?): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
+- §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding
+- Web frontend with mock data (PR #27): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
+- RAG advisor v1 (PR #?): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
 
 ### Do next, in order
 
 1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
-2. FastAPI service implementing the contract in `web/src/api/types.ts`, starting with /wards and /market/* from Silver, then /predict once a model is promoted
+2. FastAPI service implementing the contract in `web/src/api/types.ts`, starting with /wards and /market/* from Silver, then /predict once a model is promoted. Add `/chat` to the FastAPI service and a Hỏi đáp tab in the web app; build 30–50 golden questions for the advisor (§8)
 3. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
 4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
@@ -48,6 +50,7 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
 - `dn count` uses its own small SQLite file and is separate from the frontier
+- Users who name the old Hòa Vang district get only the new Hòa Vang commune; the query parser should expand old district names to their new wards
 
 ---
 
@@ -436,7 +439,7 @@ Each day, listings first seen that day are scored by a model frozen *before* the
 
 Pick up only after the definition of done is met.
 
-1. **RAG budget advisor** with v1's §6 design: LLM parses the query, SQL/PostGIS filters hard constraints, pgvector handles soft ones, generated answers are validated against retrieved IDs. Works over the data you are allowed to use, per §3.2
+1. **RAG budget advisor** with v1's §6 design: LLM parses the query, SQL/PostGIS filters hard constraints, pgvector handles soft ones, generated answers are validated against retrieved IDs. Works over the data you are allowed to use, per §3.2. **A first version exists (decided 2026-11-17; `src/dnprice/rag/`, `docs/rag.md`):** stdlib BM25 + hard filters over Silver with one document per dedup cluster, a Claude tool-use loop (`claude-opus-5-5`, configurable via `DNPRICE_RAG_MODEL`, optional `rag` dependency group) with citation validation against tool-returned IDs, and an offline rule-based mode when no API key is set. Still missing from the v1 design: PostGIS/pgvector (no coordinates yet), an eval set of golden questions, and a `/chat` endpoint + UI tab
 2. Full React app with map explore and SHAP waterfall
 3. Natural-language explanations, mortgage calculator, deal alerts
 4. Managed cloud with Terraform, as a separate learning exercise
@@ -521,7 +524,7 @@ Once the daily schedule is on (deferred for now, see `docs/later.md`), the crawl
 | Sparse areas give unreliable predictions | Hierarchical shrinkage, wider intervals, secondary spatial CV |
 | Auto-promotion ships a bad model | Offline gate + shadow + manual first 3 + alias rollback |
 | Feast adds more friction than value | Contained in `feature_repo/` and the dataset builder. A DuckDB `ASOF JOIN` is the fallback |
-| Scope creep into UI and RAG | They are gated behind the definition of done |
+| Scope creep into UI and RAG | Both were started early by owner decision (2026-11-17); keep them thin (no new features) until the walk-forward model meets its targets |
 | Laptop is off, full or fails | `Persistent` timers catch up, frontier resumes interrupted runs, nightly off-laptop backup, disk-space audit |
 
 ---
