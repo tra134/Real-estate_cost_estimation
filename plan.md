@@ -33,13 +33,14 @@
 - Road width and floors mined from listing text (PR #22): `src/dnprice/parse/text_features.py`, page fields win, None when unsure; parsers v2. On the 361 real listings road_width_m 0 → 113 rows, Mogi floors 0 → 70, Muaban floors 155 → 171; hand-check ≈95% road width, no wrong floors in 19
 - `listing_versions` (PR #23): new row when price, area or text changes, rebuilt by `dn silver`
 - Geocoding groundwork (PR #24): `docs/geocoding.md` recommends an offline street-centroid table from an OSM Da Nang extract (street + ward is the ceiling; free, no network), Goong as a later fallback once its caching terms are confirmed; `src/dnprice/geo/geocode.py` has a cached, provider-agnostic geocoder. No provider is wired in yet
-- §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding
+- §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding- Web frontend with mock data (PR #?): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
 
 ### Do next, in order
 
 1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
-2. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
-3. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
+2. FastAPI service implementing the contract in `web/src/api/types.ts`, starting with /wards and /market/* from Silver, then /predict once a model is promoted
+3. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
+4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
 
@@ -426,8 +427,8 @@ Each day, listings first seen that day are scored by a model frozen *before* the
 
 ## 8. Serving (deliberately thin)
 
-- **FastAPI:** `POST /predict` (price, interval, top SHAP factors, comparables), `GET /market/heatmap`, `GET /market/trends`, `GET /healthz`
-- **UI:** one page with a form, a result with its interval, and an H3 heatmap. Streamlit or minimal React, whichever is quicker
+- **FastAPI:** `POST /predict` (price, interval, top SHAP factors, comparables), `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz` (a `/market/heatmap` follows geocoding)
+- **UI (decided 2026-11-17: built now, before the backend, on mock data):** React (Vite + TypeScript) in `web/`, plain flat design (no gradients, no decorative icons, no long intro text). Two views: Định giá (form → estimate, interval, factors, comparables) and Thị trường (ward table + weekly trend; the H3 heatmap waits for geocoding). The API contract lives in `web/src/api/types.ts`; endpoints: `POST /predict`, `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz`. Without `VITE_API_URL` the app uses synthetic mock data; the FastAPI endpoints connect later
 - **Ops dashboard:** Grafana or Metabase over Postgres for freshness, audits and live error
 - Rate limiting and `/predict` caching from the first public deploy
 
@@ -448,6 +449,7 @@ Pick up only after the definition of done is met.
 ```
 ├── pyproject.toml  Makefile  docker-compose.yml  .env.example
 ├── .github/workflows/{ci.yml, ml-smoke.yml, deploy.yml}
+├── web/                       # React (Vite + TypeScript) frontend, mock data until the API exists
 ├── dags/                      # thin: schedules and dependencies only
 ├── src/dnprice/
 │   ├── cli.py                 # `dn <step> --ds <date>`
@@ -485,7 +487,7 @@ Pick up only after the definition of done is met.
 | ML smoke | Fixed sample: pipeline runs, deterministic, beats a trivial baseline. Catches regressions only; it says nothing about real accuracy |
 | Integration | Fixture day through the full DAG in compose |
 
-CI: `ruff`, `mypy`, pytest on PR, `ml-smoke` on changes to `src/dnprice/{features,ml}`. The `ml-smoke` workflow (`.github/workflows/ml-smoke.yml`) exists: it installs the `ml` group, type-checks `src/dnprice/ml`, runs `tests/ml` and a synthetic training run, and uploads `report.json`. Deploy on the laptop: `git pull` on `main`, `docker compose up -d --build`, smoke test. A VPS deploy workflow waits until a VPS exists.
+CI: `ruff`, `mypy`, pytest on PR, `ml-smoke` on changes to `src/dnprice/{features,ml}`. The `ml-smoke` workflow (`.github/workflows/ml-smoke.yml`) exists: it installs the `ml` group, type-checks `src/dnprice/ml`, runs `tests/ml` and a synthetic training run, and uploads `report.json`. Deploy on the laptop: `git pull` on `main`, `docker compose up -d --build`, smoke test. A VPS deploy workflow waits until a VPS exists. The `web.yml` workflow runs `npm ci`, lint and build on changes under `web/**`.
 
 Git workflow: all work happens on `fix/<part>` or `feat/<function>` branches and reaches `main` by PR once CI passes.
 

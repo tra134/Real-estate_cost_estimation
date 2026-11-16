@@ -18,3 +18,9 @@ mlartifacts/
 __pycache__/
 *.pyc
 .venv/
+
+# Web frontend
+web/node_modules/
+web/dist/
+web/.env
+!web/.env.example

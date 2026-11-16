@@ -56,6 +56,14 @@ uv run python -m dnprice.ml.train --synthetic 3000 --out /tmp/out
 
 Training on real data happens in Google Colab: see [`notebooks/README.md`](notebooks/README.md).
 
+## Web
+
+```bash
+cd web && npm install && npm run dev
+```
+
+Set `VITE_API_URL` to use a real backend; otherwise the app uses mock data.
+
 ## Design
 
 ### Where things run

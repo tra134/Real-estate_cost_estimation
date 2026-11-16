@@ -1,0 +1,10 @@
+.market { display: flex; flex-direction: column; gap: var(--gap); }
+.market h2 { margin: 0 0 8px; font-size: 1rem; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.table-wrap { overflow-x: auto; }
+.table-wrap table { min-width: 460px; }
+.sort-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; text-align: inherit; white-space: nowrap; }
+.market td.up { color: var(--up); }
+.market td.down { color: var(--down); }
+.market .note { margin: 8px 0 0; font-size: 0.85rem; }
