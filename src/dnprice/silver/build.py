@@ -29,6 +29,7 @@ from typing import Any
 from dnprice.ingest.bronze import BronzeRecord, iter_records
 from dnprice.jsonl import read_jsonl_gz, write_jsonl_gz
 from dnprice.parse.registry import Parser
+from dnprice.silver import audits as aud
 
 DEFAULT_SILVER = Path("data/silver")
 MIN_PARSE_RATE = 0.95
@@ -40,7 +41,11 @@ class SourceReport:
     records: int = 0
     parsed: int = 0
     quarantined: int = 0
+    invalid: int = 0
     published: bool = False
+    audits: list[aud.AuditResult] = field(default_factory=list)
+    null_rates: dict[str, float] = field(default_factory=dict)
+    median_ppm2: dict[str, float] = field(default_factory=dict)
 
     @property
     def parse_rate(self) -> float:
@@ -67,8 +72,14 @@ class SilverReport:
             state = "published" if r.published else "HALTED"
             lines.append(
                 f"  {name}: {state} records={r.records} parsed={r.parsed} "
-                f"quarantined={r.quarantined} parse_rate={r.parse_rate:.1%}"
+                f"quarantined={r.quarantined} invalid={r.invalid} parse_rate={r.parse_rate:.1%}"
             )
+            for a in r.audits:
+                if a.status == aud.SKIPPED:
+                    shown = f"skipped ({a.detail})" if a.detail else "skipped"
+                else:
+                    shown = f"{a.status.upper()} value={a.value} threshold={a.threshold}"
+                lines.append(f"    audit {a.name}: {shown}")
         return "\n".join(lines)
 
 
@@ -96,13 +107,31 @@ def build_silver(
             failures[source].append(_failure_row(record, exc))
             sr.quarantined += 1
 
+    history = aud.load_history(silver_root, ds)
+    for source, sr in report.sources.items():
+        valid, invalid = aud.split_valid(rows_by_source[source])
+        rows_by_source[source] = valid
+        failures[source].extend(invalid)
+        sr.invalid = len(invalid)
+        sr.null_rates = aud.null_rates(valid)
+        sr.median_ppm2 = aud.median_ppm2_by_type(valid)
+        sr.audits = [
+            aud.audit_volume(sr.records, history, source),
+            *aud.audit_null_rates(sr.null_rates, history, source),
+            *aud.audit_price_shift(sr.median_ppm2, history, source),
+        ]
+
     staging = silver_root / "_staging" / f"dt={ds}"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
         published_rows: list[dict[str, Any]] = []
         for source, sr in report.sources.items():
-            sr.published = sr.records > 0 and sr.parse_rate >= min_parse_rate
+            sr.published = (
+                sr.records > 0
+                and sr.parse_rate >= min_parse_rate
+                and not any(a.status == aud.HALT for a in sr.audits)
+            )
             if sr.published:
                 published_rows.extend(rows_by_source[source])
             q_final = silver_root / "_quarantine" / f"dt={ds}" / f"{source}.jsonl.gz"
@@ -194,8 +223,12 @@ def _manifest(
             "input_files": len(files),
             "input_sha256": hashlib.sha256("".join(digests).encode()).hexdigest(),
             "records": sr.records,
-            "rows": sr.parsed if sr.published else 0,
+            "rows": len(rows_by_source[source]) if sr.published else 0,
             "quarantined": sr.quarantined,
+            "invalid_rows": sr.invalid,
+            "null_rates": sr.null_rates,
+            "median_ppm2": sr.median_ppm2,
+            "audits": [a.to_dict() for a in sr.audits],
             "parse_rate": round(sr.parse_rate, 6),
             "parser_versions": versions,
             "has_parser": source in parsers,
