@@ -1,0 +1,6 @@
+.app { max-width: 960px; margin: 0 auto; padding: 0 16px 32px; }
+.app header { padding: 16px 0 8px; }
+.app header p { font-size: 0.85rem; margin: 0; }
+.tabs { display: flex; gap: 8px; margin: 8px 0 var(--gap); }
+.tabs button { color: var(--text); background: transparent; border-color: var(--border); }
+.tabs button[aria-selected="true"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }

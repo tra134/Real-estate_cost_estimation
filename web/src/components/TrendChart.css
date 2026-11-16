@@ -1,0 +1,5 @@
+.trend-chart { width: 100%; height: auto; display: block; }
+.tc-grid { stroke: var(--border); stroke-width: 1; }
+.tc-label { fill: var(--muted); font-size: 11px; }
+.tc-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.tc-point { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
