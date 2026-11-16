@@ -3,8 +3,9 @@
 Muaban's stored payload is the page's own classified object, so the values are already
 structured: an integer VND price and a list of label/value `parameters`. Labels are matched
 with `fold`, so a change of accents or case on the site does not silently null a field.
-Fields the page does not give stay None (never guessed); Muaban shows no road width, so
-`road_width_m` is always None here rather than mined from free text.
+Fields the page does not give stay None (never guessed). Muaban shows no road width, and
+only some listings give the number of floors, so `road_width_m` is read from the title and
+description and `floors` falls back to them when the page has no value (`text_features`).
 """
 
 import html
@@ -24,8 +25,9 @@ from dnprice.parse.common import (
     split_address,
     to_number,
 )
+from dnprice.parse.text_features import extract_floors, extract_road_width_m
 
-PARSER_VERSION = "muaban-parse-v1"
+PARSER_VERSION = "muaban-parse-v2"
 
 _TAG = re.compile(r"<[^>]+>")
 _BREAK = re.compile(r"<\s*(br\s*/?|/p|/li)\s*>", re.IGNORECASE)
@@ -108,6 +110,11 @@ def parse_muaban(record: BronzeRecord) -> ParsedListing:
 
     publish_at = listing.get("publish_at")
     title = listing.get("title")
+    title = title if isinstance(title, str) and title else None
+    description = _description(listing.get("body"))
+    floors = _count(params, "tong so tang", "so tang")
+    if floors is None:
+        floors = extract_floors(description, property_type, title=title)
     return ParsedListing(
         listing_id=f"muaban:{record['listing_key']}",
         source="muaban",
@@ -119,18 +126,18 @@ def parse_muaban(record: BronzeRecord) -> ParsedListing:
         price_vnd=price,
         area_m2=area,
         posted_at=publish_at if isinstance(publish_at, str) and publish_at else None,
-        title=title if isinstance(title, str) and title else None,
+        title=title,
         address_raw=address or None,
         street=_street(address, old["street"]),
         ward_old=old["ward"],
         district_old=old["district"],
         ward_new=new["ward"],
         frontage_m=frontage,
-        road_width_m=None,
+        road_width_m=extract_road_width_m(description, title=title),
         bedrooms=_count(params, "so phong ngu"),
         bathrooms=_count(params, "so phong ve sinh", "so phong tam"),
-        floors=_count(params, "tong so tang", "so tang"),
+        floors=floors,
         direction=_first(params, "huong cua chinh", "huong nha", "huong"),
         legal_status=normalize_legal(_first(params, "giay to phap ly", "phap ly")),
-        description=_description(listing.get("body")),
+        description=description,
     )

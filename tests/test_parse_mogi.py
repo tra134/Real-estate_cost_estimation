@@ -111,3 +111,14 @@ def test_failure_without_price_and_area() -> None:
     rec["payload"] = {"jsonld": [], "html": "<h1>Bán nhà</h1>", "parser": "mogi-extract-v1"}
     with pytest.raises(ParseFailure):
         parse_mogi(rec)
+
+
+def test_text_fills_road_width_and_floors() -> None:
+    rec = record_for(FIXTURES[0])
+    html = '<h1>Bán nhà 3 tầng</h1><div class="info-content-body">Đường 5m5, mặt tiền 4m</div>'
+    rec["payload"] = {**rec["payload"], "html": html}
+    row = parse_mogi(rec)
+    assert row.property_type == "land"  # from JSON-LD: floors are not read for land
+    assert (row.road_width_m, row.floors) == (5.5, None)
+    rec["payload"]["jsonld"][0]["makesOffer"]["itemOffered"]["@type"] = "House"
+    assert parse_mogi(rec).floors == 3

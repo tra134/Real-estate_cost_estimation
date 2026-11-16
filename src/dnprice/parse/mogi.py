@@ -3,7 +3,8 @@
 The JSON-LD offer is preferred for price, area and address because it is machine-written and
 stable; the HTML fragment fills the gaps (attribute table, posted date, breadcrumb). Mogi
 shows district and ward names from before the July 2025 merger, so `ward_new` stays None.
-Anything the page does not state is None, never guessed.
+Anything the page does not state is None, never guessed. The page has no road-width or
+floors field, so those two come from the title and description (`text_features`).
 """
 
 import html as html_lib
@@ -23,8 +24,9 @@ from dnprice.parse.common import (
     split_address,
     to_number,
 )
+from dnprice.parse.text_features import extract_floors, extract_road_width_m
 
-PARSER_VERSION = "mogi-parse-v1"
+PARSER_VERSION = "mogi-parse-v2"
 
 _LD_TYPES = {"House": "house", "Apartment": "apartment", "Land": "land"}
 _ATTR = re.compile(
@@ -163,8 +165,10 @@ def parse_mogi(record: BronzeRecord) -> ParsedListing:
         ward_old=parts["ward"],
         district_old=parts["district"],
         frontage_m=frontage,
+        road_width_m=extract_road_width_m(description, title=title),
         bedrooms=_count(attrs.get("Phòng ngủ")),
         bathrooms=_count(attrs.get("Nhà tắm")),
+        floors=extract_floors(description, property_type, title=title),
         legal_status=normalize_legal(attrs.get("Pháp lý")),
         description=description,
     )
