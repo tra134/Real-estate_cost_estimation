@@ -12,7 +12,7 @@
 
 **For any agent picking up this work.** Last updated 2026-11-17. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
-**The owner's current goal is to finish the codebase first.** Scheduling and backup are postponed (`docs/later.md`). Do not enable the daily timer or set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
+**The owner's current goal is to finish the codebase first.** Since 2026-11-22 the daily crawl (21:00) and the nightly Drive backup (23:30) run on `systemd` user timers (`docs/later.md`). Do not set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
 
 ### Done
 
@@ -45,7 +45,7 @@
 1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
 2. Try the advisor's LLM mode with a key, checked against the golden questions; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
 3. In Colab, cut Da Nang from the Vietnam OSM extract (~317 MB) with `osmium` to `.osm.gz`, run `dn build-street-table`, then `dn geo-match` to measure how many Silver streets match; install `h3`; add the scope-polygon audit once ward polygons exist
-4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
+4. Let the daily crawl run (on since 2026-11-22) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
 
@@ -186,7 +186,7 @@ Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)
 - **Phases 0–1 need almost nothing:** the crawler is a small script on a `systemd` user timer. `Persistent=true` runs a missed job at next boot, and `loginctl enable-linger` keeps timers running when logged out
 - **Phase 2 onward:** start the compose stack only when needed. It should fit in RAM, but close heavy apps while training
 - **Coverage:** keep the laptop on during the scheduled hour when possible. Record every missed day in the daily summary, and judge freshness in days covered, not perfection
-- **Backup is mandatory:** one disk failure would lose irreplaceable history. Chosen: Google Drive. `infra/backup/backup-to-drive.sh` puts everything under one folder, `gdrive:dnprice/data/` (Bronze copied and never deleted, Silver/Gold/logs mirrored, SQLite as consistent snapshots), run nightly by `dnprice-backup.timer` once the owner enables it (`docs/later.md`)
+- **Backup is mandatory:** one disk failure would lose irreplaceable history. Chosen: Google Drive. `infra/backup/backup-to-drive.sh` puts everything under one folder, `gdrive:dnprice/data/` (Bronze copied and never deleted, Silver/Gold/logs mirrored, SQLite as consistent snapshots), run nightly by `dnprice-backup.timer` (enabled 2026-11-22). One restore tested: 368 files identical
 - **Training runs in Google Colab** to spare the laptop (`notebooks/train_colab.ipynb`). ML libraries are the optional `ml` dependency group and are not installed by a plain `uv sync`. Data reaches Colab through Google Drive, never GitHub
 - **Oracle Always Free:** not recommended for a first project. Its limits were reportedly halved in 2026, idle instances can be reclaimed, and capacity is often unavailable
 - **When to move:** only when a public demo must stay online, or the laptop misses too many days. A small paid VPS or a free demo host can then run the thin UI
