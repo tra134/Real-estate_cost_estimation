@@ -18,11 +18,14 @@ from typing import Any, Literal, Protocol
 
 from dnprice.ingest.bronze import BronzeRecord, PiiError, content_hash, write_record
 from dnprice.ingest.client import BlockedError, FetchError, RobotsDisallowedError
-from dnprice.ingest.counter import Fetcher
 from dnprice.ingest.frontier import Frontier
 from dnprice.ingest.sources import ParseError
 
 _NO_LIMIT = 1_000_000
+
+
+class Fetcher(Protocol):
+    def get(self, url: str) -> str: ...
 
 
 class DetailSource(Protocol):

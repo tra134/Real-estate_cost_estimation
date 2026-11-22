@@ -17,7 +17,7 @@
 ### Done
 
 - `main` has the plan, `docs/sources.md`, a README with design diagrams, and CI (`ci.yml`, plus `ml-smoke.yml` for ML code)
-- Crawl foundation: `PoliteClient`, contact scrubber, daily counter (`dn count`) (PR #2)
+- Crawl foundation: `PoliteClient`, contact scrubber, daily counter (PR #2, removed 2026-11-22: the daily crawl log has the counts)
 - Frontier (§5.6) in SQLite with retry and dead-letter states, and the Bronze writer. Bronze is written on every fetch, so daily history is kept (PR #4)
 - PII audit `dn audit-pii` (PR #3). The scrubber also removes encrypted (`data-phone-enc`) and partly hidden phone numbers (PR #6)
 - `dn crawl --source mogi|muaban` with a shared crawl loop (PRs #7, #8). Stored payloads are reduced to the listing itself, and seller names are removed
@@ -52,7 +52,6 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 ### Known issues
 
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
-- `dn count` uses its own small SQLite file and is separate from the frontier
 - Query parser limitation: any "nhà" is read as a house filter, even in a non-search question
 
 ---
