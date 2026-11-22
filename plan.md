@@ -186,7 +186,7 @@ Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)
 - **Phases 0–1 need almost nothing:** the crawler is a small script on a `systemd` user timer. `Persistent=true` runs a missed job at next boot, and `loginctl enable-linger` keeps timers running when logged out
 - **Phase 2 onward:** start the compose stack only when needed. It should fit in RAM, but close heavy apps while training
 - **Coverage:** keep the laptop on during the scheduled hour when possible. Record every missed day in the daily summary, and judge freshness in days covered, not perfection
-- **Backup is mandatory:** one disk failure would lose irreplaceable history. Sync Bronze nightly with `rclone` to Cloudflare R2 (10 GB free) or Google Drive, and test one restore
+- **Backup is mandatory:** one disk failure would lose irreplaceable history. Chosen: Google Drive. `infra/backup/backup-to-drive.sh` puts everything under one folder, `gdrive:dnprice/data/` (Bronze copied and never deleted, Silver/Gold/logs mirrored, SQLite as consistent snapshots), run nightly by `dnprice-backup.timer` once the owner enables it (`docs/later.md`)
 - **Training runs in Google Colab** to spare the laptop (`notebooks/train_colab.ipynb`). ML libraries are the optional `ml` dependency group and are not installed by a plain `uv sync`. Data reaches Colab through Google Drive, never GitHub
 - **Oracle Always Free:** not recommended for a first project. Its limits were reportedly halved in 2026, idle instances can be reclaimed, and capacity is often unavailable
 - **When to move:** only when a public demo must stay online, or the laptop misses too many days. A small paid VPS or a free demo host can then run the thin UI
