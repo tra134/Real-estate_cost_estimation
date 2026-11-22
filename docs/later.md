@@ -2,33 +2,22 @@
 
 Setup the owner chose to postpone on 2026-11-09. Nothing here blocks writing code.
 
-## Turn on the daily count
+## Daily crawl and nightly backup (enabled 2026-11-22)
 
-The count has one baseline run (2026-11-09) and no schedule yet. Listing history can't be backfilled, so walk-forward validation can only start counting from the day this is on.
+Both timers are on, with `loginctl enable-linger`, so they also run when logged out:
 
-Run from the project folder:
+- `dnprice-crawl.timer`, 21:00 Vietnam time: `infra/daily/daily-crawl.sh` crawls Mogi and Muaban (10 listing pages, up to 200 detail pages each), runs `dn audit-pii` and stops if it fails, then runs `dn silver`. The log goes to `data/logs/crawl-<date>.log`
+- `dnprice-backup.timer`, 23:30: uploads `data/` to Drive (below)
 
-```
-mkdir -p ~/.config/systemd/user && cp infra/systemd/dnprice-count.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now dnprice-count.timer && loginctl enable-linger $USER
-```
+A missed run happens at next boot (`Persistent=true`). Check with `systemctl --user list-timers 'dnprice-*'`. Turn off with `systemctl --user disable --now dnprice-crawl.timer dnprice-backup.timer`.
 
-Check it with `systemctl --user list-timers dnprice-count.timer`. It runs at 21:00 Vietnam time, or at next boot if the laptop was off.
+The old `dnprice-count` timer is not needed; the crawl log has the daily counts.
 
-The first run after a long gap will report more new listings than one day's worth, so don't use that run as a daily volume figure.
-
-Before relying on it, make sure `.venv` exists (`uv sync`) and the code is on the checked-out branch.
-
-## Turn on the nightly Drive backup
+## Drive backup
 
 Backup target is Google Drive, through the `gdrive:` rclone remote. Everything goes into one folder, `dnprice/data/` on Drive, with subfolders `bronze`, `silver`, `gold`, `logs` and `state`. Nothing is written anywhere else on Drive. Bronze is only ever copied, so a file deleted on the laptop stays on Drive.
 
 Run once by hand: `infra/backup/backup-to-drive.sh`. Drive creates small files slowly (about one per second), so the first run takes several minutes; later runs upload only new files.
-
-Enable the nightly run (23:30 Vietnam time, or at next boot):
-
-```
-cp infra/systemd/dnprice-backup.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now dnprice-backup.timer
-```
 
 Restore: `rclone copy gdrive:dnprice/data data/ --transfers 8`. Tested on 2026-11-22: 368 files restored identical, both SQLite snapshots pass `integrity_check`; it took about 20 minutes because Drive is slow with many small files.
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily dnprice crawl, PII audit and Silver build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+MemoryMax=2G
+ExecStart=%h/Desktop/Real-estate_cost_estimation/infra/daily/daily-crawl.sh
