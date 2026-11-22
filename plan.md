@@ -37,6 +37,7 @@
 - Web frontend with mock data (PR #27): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
 - RAG advisor v1 (PR #28): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
 - FastAPI service and Hỏi đáp tab (PR #?): `src/dnprice/api/`, `dn serve`; `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` (baseline only), `/chat`; see `docs/api.md`
+- Geocoding code: `dn build-street-table`, `dn geo-match`, `dn silver --geo-table`, offline street provider; Silver fills lat/lon/geo_precision/h3_r9 when `data/reference/street_centroids.csv` exists. The table is not built yet, `h3` is not installed, and the scope-polygon audit waits for ward polygons
 
 ### Do next, in order
 
