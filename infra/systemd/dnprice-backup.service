@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up dnprice data to Google Drive (gdrive:dnprice/data)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/Desktop/Real-estate_cost_estimation/infra/backup/backup-to-drive.sh

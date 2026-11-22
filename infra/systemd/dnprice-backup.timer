@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up dnprice data to Google Drive once a day
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
