@@ -34,7 +34,7 @@ Legend: green = built, yellow = baselines built (Colab notebook, synthetic data)
 
 | State | What |
 |---|---|
-| Built | Polite HTTP client (robots.txt, pacing, retries), contact scrubber, Bronze writer, SQLite crawl frontier, Mogi and Muaban crawlers (`dn crawl`), daily listing counter (`dn count`), Bronze privacy audit (`dn audit-pii`), ML baselines with metrics and walk-forward splits, Colab training notebook, CI and ML smoke workflows |
+| Built | Polite HTTP client (robots.txt, pacing, retries), contact scrubber, Bronze writer, SQLite crawl frontier, Mogi and Muaban crawlers (`dn crawl`), Bronze privacy audit (`dn audit-pii`), ML baselines with metrics and walk-forward splits, Colab training notebook, CI and ML smoke workflows |
 | Next | Phase 0 check (a manual run for both sources, re-run idempotency, PII audit), then phase 1: parsers and normalizers |
 | Planned | Parsers and normalizers, Silver tables with write-audit-publish, Gold features, promotion gate and model registry, daily scoring, live backtest monitoring, daily scheduling and backups (`docs/later.md`), API and UI |
 
@@ -45,7 +45,6 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync                    # install
 uv run pytest              # run tests
-uv run dn count            # count today's new listings per source (small, polite crawl)
 uv run dn crawl --source mogi --max-pages 1 --max-fetch 5   # fetch a few listings into data/bronze
 uv run dn audit-pii        # fail if stored Bronze data holds a phone number or email
 
@@ -160,8 +159,8 @@ day so each day records one observation while it stays online.
 
 ```
 src/dnprice/
-  cli.py            dn count, dn crawl, dn audit-pii
-  ingest/           client, pii, bronze, frontier, crawl loop, mogi, muaban, counter
+  cli.py            dn crawl, dn audit-pii, dn silver, ...
+  ingest/           client, pii, bronze, frontier, crawl loop, mogi, muaban
   audit/pii.py      Bronze privacy scan
   ml/               baselines, metrics, splits, synthetic data, train
 notebooks/          Colab training notebook and setup guide

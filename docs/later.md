@@ -11,8 +11,6 @@ Both timers are on, with `loginctl enable-linger`, so they also run when logged 
 
 A missed run happens at next boot (`Persistent=true`). Check with `systemctl --user list-timers 'dnprice-*'`. Turn off with `systemctl --user disable --now dnprice-crawl.timer dnprice-backup.timer`.
 
-The old `dnprice-count` timer is not needed; the crawl log has the daily counts.
-
 ## Drive backup
 
 Backup target is Google Drive, through the `gdrive:` rclone remote. Everything goes into one folder, `dnprice/data/` on Drive, with subfolders `bronze`, `silver`, `gold`, `logs` and `state`. Nothing is written anywhere else on Drive. Bronze is only ever copied, so a file deleted on the laptop stays on Drive.
