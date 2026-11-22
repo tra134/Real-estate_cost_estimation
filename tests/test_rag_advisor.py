@@ -254,7 +254,7 @@ def test_pause_turn_resumes() -> None:
 
 
 def test_validate_citations_leaves_ordinary_brackets_alone() -> None:
-    allowed = {"mogi:1": {}}
+    allowed: dict[str, dict[str, Any]] = {"mogi:1": {}}
     out, cited, dropped = validate_citations(
         "Xem [mogi:1] [lưu ý] [listing_id: mogi:1] [2]", allowed
     )
@@ -389,3 +389,18 @@ def test_parse_keeps_the_rest_as_search_text() -> None:
 def test_format_vnd() -> None:
     assert format_vnd(2.9e9) == "2,9 tỷ" and format_vnd(3e9) == "3 tỷ"
     assert format_vnd(850e6) == "850 triệu" and format_vnd(None) == "thỏa thuận"
+
+
+def test_old_district_expands_to_new_wards() -> None:
+    wards = ["Hòa Vang", "Hòa Khánh", "Bà Nà", "Sơn Trà", "An Hải", "Hải Châu", "Hòa Cường"]
+    p = parse_query("đất huyện Hòa Vang dưới 2 tỷ", wards)
+    assert sorted(p.wards) == ["Bà Nà", "Hòa Khánh", "Hòa Vang"]  # only wards present in the data
+    assert sorted(parse_query("nhà quận Sơn Trà", wards).wards) == ["An Hải", "Sơn Trà"]
+    assert sorted(parse_query("nha quan hai chau", wards).wards) == ["Hòa Cường", "Hải Châu"]
+
+
+def test_bare_ward_name_stays_a_ward_and_unknown_district_is_expanded() -> None:
+    assert parse_query("nhà Sơn Trà", ["Sơn Trà", "An Hải"]).wards == ["Sơn Trà"]
+    # "Cẩm Lệ" ward missing from the data: the old district still maps to what exists.
+    p = parse_query("nhà ở Thanh Khê cũ", ["An Khê", "Hải Châu"])
+    assert p.wards == ["An Khê"]

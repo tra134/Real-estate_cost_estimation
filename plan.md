@@ -37,6 +37,7 @@
 - Web frontend with mock data (PR #27): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
 - RAG advisor v1 (PR #28): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
 - FastAPI service and Hỏi đáp tab (PR #?): `src/dnprice/api/`, `dn serve`; `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` (baseline only), `/chat`; see `docs/api.md`
+- Old district names in questions now expand to their new wards (`rag/query_parse.py`); 35 golden questions in `tests/golden/questions.jsonl` check the parser offline (LLM mode still not run)
 
 ### Do next, in order
 
@@ -51,7 +52,7 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
 - `dn count` uses its own small SQLite file and is separate from the frontier
-- Users who name the old Hòa Vang district get only the new Hòa Vang commune; the query parser should expand old district names to their new wards
+- Query parser limitation: any "nhà" is read as a house filter, even in a non-search question
 
 ---
 

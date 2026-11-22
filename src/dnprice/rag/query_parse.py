@@ -6,10 +6,13 @@ language model, so the advisor still works with no API key. It is deliberately s
 and area. Anything it cannot read is ignored and stays in the free-text `query`.
 """
 
+import csv
 import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 _BILLION = 1_000_000_000
@@ -217,19 +220,59 @@ def _ward_pattern(ward: str) -> re.Pattern[str]:
     return re.compile(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in words) + r"(?!\w)")
 
 
+_WARD_MAP = Path(__file__).resolve().parents[1] / "reference" / "ward_map_danang.csv"
+
+
+@lru_cache(maxsize=1)
+def old_districts() -> dict[str, tuple[str, ...]]:
+    """Old (pre-2025) district name -> the new wards its old wards moved into."""
+    out: dict[str, list[str]] = {}
+    with _WARD_MAP.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            new = out.setdefault(row["district_old"], [])
+            if row["ward_new"] not in new:
+                new.append(row["ward_new"])
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def _apply_old_districts(
+    folded: str, valid: list[str], taken: list[tuple[int, int]], parsed: ParsedQuery
+) -> None:
+    """Expand an old district name ("huyện Hòa Vang", "quận Cẩm Lệ") to its new wards.
+
+    Several district names are also new ward names ("Hòa Vang", "Sơn Trà"), so a bare
+    mention keeps meaning the ward. The district reading needs "huyện"/"quận" in front, or
+    a name that is no longer a ward at all.
+    """
+    valid_set = set(valid)
+    for district, new_wards in old_districts().items():
+        words = fold_same_length(district).split()
+        name = r"\s+".join(re.escape(w) for w in words)
+        marked = re.search(rf"(?<!\w)(?:huyen|quan)\s+{name}(?!\w)", folded)
+        bare = None if district in valid_set else re.search(rf"(?<!\w){name}(?!\w)", folded)
+        m = marked or bare
+        if not m or any(m.start() < e and s < m.end() for s, e in taken):
+            continue
+        taken.append((m.start(), m.end()))
+        for ward in new_wards:
+            if (not valid_set or ward in valid_set) and ward not in parsed.wards:
+                parsed.wards.append(ward)
+
+
 def _apply_wards(folded: str, wards: Iterable[str], parsed: ParsedQuery) -> None:
     # Longest names first, so "Hòa Cường" wins over a shorter ward that is a prefix of it.
-    names = sorted(
-        (w for w in wards if w and not w.startswith("old:")), key=lambda w: len(w), reverse=True
-    )
+    valid = [w for w in wards if w and not w.startswith("old:")]
+    names = sorted(valid, key=lambda w: len(w), reverse=True)
     taken: list[tuple[int, int]] = []
+    _apply_old_districts(folded, valid, taken, parsed)
     for ward in names:
         if not fold_same_length(ward).split():
             continue
         m = _ward_pattern(ward).search(folded)
         if m and not any(m.start() < e and s < m.end() for s, e in taken):
             taken.append((m.start(), m.end()))
-            parsed.wards.append(ward)
+            if ward not in parsed.wards:
+                parsed.wards.append(ward)
 
 
 def parse_query(text: str, wards: Iterable[str] = ()) -> ParsedQuery:
