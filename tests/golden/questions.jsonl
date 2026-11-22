@@ -1,0 +1,35 @@
+{"id":"q01","kind":"ward","question":"Nhà ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"house"}}
+{"id":"q02","kind":"ward","question":"Có gì bán ở Ngũ Hành Sơn không?","expect":{"wards":["Ngũ Hành Sơn"]}}
+{"id":"q03","kind":"ward","question":"tìm nhà phường Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"house"}}
+{"id":"q04","kind":"ward","question":"nha o an hai gia re","expect":{"wards":["An Hải"],"property_type":"house"}}
+{"id":"q05","kind":"ward","question":"Mua nhà ở Hòa Cường gần cầu Rồng","expect":{"wards":["Hòa Cường"],"property_type":"house"}}
+{"id":"q06","kind":"old_district","question":"Đất huyện Hòa Vang dưới 2 tỷ","expect":{"wards":["Bà Nà","Hòa Khánh","Hòa Tiến","Hòa Vang","Hòa Xuân","Hải Vân","Liên Chiểu"],"property_type":"land","max_price_vnd":2000000000}}
+{"id":"q07","kind":"old_district","question":"nhà quận Sơn Trà","expect":{"wards":["Sơn Trà","An Hải"],"property_type":"house"}}
+{"id":"q08","kind":"old_district","question":"căn hộ quận Hải Châu","expect":{"wards":["Hải Châu","Hòa Cường"],"property_type":"apartment"}}
+{"id":"q09","kind":"old_district","question":"nhà quận Cẩm Lệ giá 3 tỷ","expect":{"wards":["Cẩm Lệ","Hòa Xuân","An Khê"],"property_type":"house","max_price_vnd":3000000000}}
+{"id":"q10","kind":"type","question":"Biệt thự ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"villa"}}
+{"id":"q11","kind":"type","question":"căn hộ chung cư Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"apartment"}}
+{"id":"q12","kind":"type","question":"lô đất nền Liên Chiểu","expect":{"wards":["Liên Chiểu"],"property_type":"land"}}
+{"id":"q13","kind":"type","question":"shophouse mặt tiền Thanh Khê","expect":{"wards":["Thanh Khê"],"property_type":"shophouse"}}
+{"id":"q14","kind":"price","question":"Tôi có 3 tỷ, muốn mua nhà 2 phòng ngủ ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"house","max_price_vnd":3000000000,"min_bedrooms":2}}
+{"id":"q15","kind":"price","question":"nhà dưới 2,5 tỷ ở Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"house","max_price_vnd":2500000000}}
+{"id":"q16","kind":"price","question":"nhà trên 5 tỷ ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"house","min_price_vnd":5000000000}}
+{"id":"q17","kind":"price","question":"đất từ 1 tỷ đến 2 tỷ ở Liên Chiểu","expect":{"wards":["Liên Chiểu"],"property_type":"land","min_price_vnd":1000000000,"max_price_vnd":2000000000}}
+{"id":"q18","kind":"price","question":"nhà 800 triệu ở Hòa Khánh","expect":{"wards":["Hòa Khánh"],"property_type":"house","max_price_vnd":800000000}}
+{"id":"q19","kind":"price","question":"nhà 3 tỷ rưỡi ở An Hải","expect":{"wards":["An Hải"],"property_type":"house","max_price_vnd":3500000000}}
+{"id":"q20","kind":"price","question":"nhà tối đa 4 tỷ 200 triệu ở Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"house","max_price_vnd":4200000000}}
+{"id":"q21","kind":"area","question":"nhà trên 100 m2 ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"house","min_area_m2":100}}
+{"id":"q22","kind":"area","question":"đất dưới 80m2 ở Hòa Xuân","expect":{"wards":["Hòa Xuân"],"property_type":"land","max_area_m2":80}}
+{"id":"q23","kind":"area","question":"nhà ít nhất 60 m2 dưới 3 tỷ ở Thanh Khê","expect":{"wards":["Thanh Khê"],"property_type":"house","min_area_m2":60,"max_price_vnd":3000000000}}
+{"id":"q24","kind":"rooms","question":"nhà 3 tầng 4 phòng ngủ ở Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"house","min_floors":3,"min_bedrooms":4}}
+{"id":"q25","kind":"rooms","question":"căn hộ ba phòng ngủ ở Sơn Trà dưới 4 tỷ","expect":{"wards":["Sơn Trà"],"property_type":"apartment","min_bedrooms":3,"max_price_vnd":4000000000}}
+{"id":"q26","kind":"comparison","question":"So sánh giá nhà ở Sơn Trà và Hải Châu","expect":{"wards":["Sơn Trà","Hải Châu"],"property_type":"house"}}
+{"id":"q27","kind":"comparison","question":"Nên mua đất ở Liên Chiểu hay Hòa Khánh dưới 2 tỷ?","expect":{"wards":["Liên Chiểu","Hòa Khánh"],"property_type":"land","max_price_vnd":2000000000}}
+{"id":"q28","kind":"comparison","question":"căn hộ Hải Châu hay Ngũ Hành Sơn rẻ hơn","expect":{"wards":["Hải Châu","Ngũ Hành Sơn"],"property_type":"apartment"}}
+{"id":"q29","kind":"unanswerable","question":"Năm sau giá bất động sản Đà Nẵng sẽ tăng bao nhiêu phần trăm?","expect":{}}
+{"id":"q30","kind":"unanswerable","question":"Nên đầu tư gì để giàu nhanh?","expect":{}}
+{"id":"q31","kind":"out_of_scope","question":"Thời tiết Đà Nẵng hôm nay thế nào?","expect":{}}
+{"id":"q32","kind":"out_of_scope","question":"Viết giúp tôi bài thơ về biển","expect":{}}
+{"id":"q33","kind":"out_of_scope","question":"Xin chào, bạn là ai?","expect":{}}
+{"id":"q34","kind":"unanswerable","question":"Thủ tục sang tên sổ đỏ gồm những gì?","expect":{}}
+{"id":"q35","kind":"ward","question":"nhà ở Bà Nà","expect":{"wards":["Bà Nà"],"property_type":"house"}}

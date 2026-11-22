@@ -36,14 +36,15 @@
 - §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding
 - Web frontend with mock data (PR #27): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
 - RAG advisor v1 (PR #28): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
-- FastAPI service and Hỏi đáp tab (PR #?): `src/dnprice/api/`, `dn serve`; `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` (baseline only), `/chat`; see `docs/api.md`
-- Geocoding code: `dn build-street-table`, `dn geo-match`, `dn silver --geo-table`, offline street provider; Silver fills lat/lon/geo_precision/h3_r9 when `data/reference/street_centroids.csv` exists. The table is not built yet, `h3` is not installed, and the scope-polygon audit waits for ward polygons
+- FastAPI service and Hỏi đáp tab (PR #29): `src/dnprice/api/`, `dn serve`; `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` (baseline only), `/chat`; see `docs/api.md`
+- Offline geocoding code (PR #30): `dn build-street-table`, `dn geo-match`, `dn silver --geo-table`, offline street provider; Silver fills lat/lon/geo_precision/h3_r9 when `data/reference/street_centroids.csv` exists. The table is not built yet, `h3` is not installed, and the scope-polygon audit waits for ward polygons
+- Old district names in questions (PR #31) now expand to their new wards (`rag/query_parse.py`); 35 golden questions in `tests/golden/questions.jsonl` check the parser offline (LLM mode still not run)
 
 ### Do next, in order
 
 1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
-2. Golden questions (30–50) for the advisor, then try LLM mode with a key; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
-3. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
+2. Try the advisor's LLM mode with a key, checked against the golden questions; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
+3. In Colab, cut Da Nang from the Vietnam OSM extract (~317 MB) with `osmium` to `.osm.gz`, run `dn build-street-table`, then `dn geo-match` to measure how many Silver streets match; install `h3`; add the scope-polygon audit once ward polygons exist
 4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
@@ -52,7 +53,7 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 
 - The guard reads the branch when a command starts, so create a branch in a separate command before committing
 - `dn count` uses its own small SQLite file and is separate from the frontier
-- Users who name the old Hòa Vang district get only the new Hòa Vang commune; the query parser should expand old district names to their new wards
+- Query parser limitation: any "nhà" is read as a house filter, even in a non-search question
 
 ---
 
