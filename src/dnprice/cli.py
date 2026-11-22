@@ -8,6 +8,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from dnprice.audit.pii import audit_bronze
+from dnprice.geo.match import report_from_silver
+from dnprice.geo.streets import DEFAULT_TABLE, build_street_table
 from dnprice.gold.export import DEFAULT_OUT, export_training
 from dnprice.ingest.client import PoliteClient
 from dnprice.ingest.counter import connect, count_source
@@ -52,6 +54,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     silver.add_argument("--ds", help="partition date YYYY-MM-DD (default: today, UTC)")
     silver.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
     silver.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    silver.add_argument(
+        "--geo-table",
+        type=Path,
+        default=DEFAULT_TABLE,
+        help="street-centroid CSV; geo fields are filled only if this file exists",
+    )
+    street = commands.add_parser(
+        "build-street-table", help="build the street-centroid CSV from an OSM XML extract"
+    )
+    street.add_argument("osm", type=Path, help=".osm or .osm.gz (convert .pbf first)")
+    street.add_argument("--out", type=Path, default=DEFAULT_TABLE)
+    match = commands.add_parser(
+        "geo-match", help="report how many Silver streets are found in the street table"
+    )
+    match.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    match.add_argument("--geo-table", type=Path, default=DEFAULT_TABLE)
     gold = commands.add_parser("gold-export", help="write the training file from Silver")
     gold.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
     gold.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -77,8 +95,20 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "silver":
         return _run_silver(
-            args.bronze, args.silver, args.ds or datetime.now(UTC).date().isoformat()
+            args.bronze,
+            args.silver,
+            args.ds or datetime.now(UTC).date().isoformat(),
+            args.geo_table,
         )
+
+    if args.command == "build-street-table":
+        print(build_street_table(args.osm, args.out).format())
+        print(f"wrote {args.out}")
+        return 0
+
+    if args.command == "geo-match":
+        print(report_from_silver(args.silver, args.geo_table))
+        return 0
 
     if args.command == "gold-export":
         return _run_gold_export(args.silver, args.out)
@@ -173,8 +203,8 @@ def _run_crawl(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
-def _run_silver(bronze: Path, silver: Path, ds: str) -> int:
-    report = build_silver(bronze, silver, ds, default_parsers())
+def _run_silver(bronze: Path, silver: Path, ds: str, geo_table: Path | None = None) -> int:
+    report = build_silver(bronze, silver, ds, default_parsers(), geo_table=geo_table)
     print(report.format())
     current = build_current(silver)
     print(f"listings_current: {current}")

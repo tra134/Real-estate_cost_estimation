@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from dnprice.geo.match import geo_fields, load_geocoder
 from dnprice.ingest.bronze import BronzeRecord, iter_records
 from dnprice.jsonl import read_jsonl_gz, write_jsonl_gz
 from dnprice.parse.registry import Parser
@@ -89,8 +90,12 @@ def build_silver(
     ds: str,
     parsers: Mapping[str, Parser],
     min_parse_rate: float = MIN_PARSE_RATE,
+    geo_table: Path | None = None,
 ) -> SilverReport:
+    """`geo_table`: street-centroid CSV. If the file exists, rows get lat, lon, geo_precision
+    and h3_r9 (None when the street is not in the table); otherwise rows are unchanged."""
     report = SilverReport(ds)
+    geocoder = load_geocoder(geo_table)
     rows_by_source: dict[str, list[dict[str, Any]]] = defaultdict(list)
     failures: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in iter_records(bronze_root, dt=ds):
@@ -101,7 +106,10 @@ def build_silver(
             parser = parsers.get(source)
             if parser is None:
                 raise LookupError(f"no parser registered for source {source!r}")
-            rows_by_source[source].append(parser(record).to_dict())
+            row = parser(record).to_dict()
+            if geocoder is not None:
+                row.update(geo_fields(geocoder, row))
+            rows_by_source[source].append(row)
             sr.parsed += 1
         except Exception as exc:  # any parser bug must quarantine the row, not stop the run
             failures[source].append(_failure_row(record, exc))

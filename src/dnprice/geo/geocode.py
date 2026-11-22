@@ -50,6 +50,16 @@ def _norm(text: str | None, prefix: re.Pattern[str]) -> str:
     return prefix.sub("", key, count=1) or key
 
 
+def norm_street(text: str | None) -> str:
+    """Folded street name without 'Đường'/'Phố' prefix; the street half of `GeoQuery.key()`."""
+    return _norm(text, _STREET_PREFIX)
+
+
+def norm_ward(text: str | None) -> str:
+    """Folded ward name without 'Phường'/'Xã' prefix; the ward half of `GeoQuery.key()`."""
+    return _norm(text, _WARD_PREFIX)
+
+
 @dataclass(frozen=True)
 class GeoQuery:
     street: str | None = None
