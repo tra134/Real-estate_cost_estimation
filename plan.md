@@ -35,12 +35,13 @@
 - Geocoding groundwork (PR #24): `docs/geocoding.md` recommends an offline street-centroid table from an OSM Da Nang extract (street + ward is the ceiling; free, no network), Goong as a later fallback once its caching terms are confirmed; `src/dnprice/geo/geocode.py` has a cached, provider-agnostic geocoder. No provider is wired in yet
 - §5.4 audits (PR #25): volume, null-rate, row validity, price/m² shift, with a fault-injection test; they report `skipped (insufficient_history)` until 3 days of manifests exist. Scope-polygon audit waits for geocoding
 - Web frontend with mock data (PR #27): `web/`, views Định giá and Thị trường, contract in `web/src/api/types.ts`, CI `web.yml`
-- RAG advisor v1 (PR #?): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
+- RAG advisor v1 (PR #28): retrieval + Claude tool loop + offline mode; offline mode answers on the real Silver data; LLM mode not yet run against the API (needs a key)
+- FastAPI service and Hỏi đáp tab (PR #?): `src/dnprice/api/`, `dn serve`; `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` (baseline only), `/chat`; see `docs/api.md`
 
 ### Do next, in order
 
 1. When Colab has resources: re-export Gold (now with clusters, road width, floors), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
-2. FastAPI service implementing the contract in `web/src/api/types.ts`, starting with /wards and /market/* from Silver, then /predict once a model is promoted. Add `/chat` to the FastAPI service and a Hỏi đáp tab in the web app; build 30–50 golden questions for the advisor (§8)
+2. Golden questions (30–50) for the advisor, then try LLM mode with a key; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
 3. Build the OSM street-centroid table (once, in Colab if the laptop is short on disk; the Vietnam extract is ~317 MB) and measure how many Silver streets match, then wire geocoding into Silver with `geo_precision` and `h3_r9`; add the scope-polygon audit
 4. Keep crawling (turn on the daily timer when the owner agrees, `docs/later.md`) so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
@@ -431,6 +432,7 @@ Each day, listings first seen that day are scored by a model frozen *before* the
 ## 8. Serving (deliberately thin)
 
 - **FastAPI:** `POST /predict` (price, interval, top SHAP factors, comparables), `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz` (a `/market/heatmap` follows geocoding)
+- **Status (2026-11-17):** the FastAPI service exists in `src/dnprice/api/` (`dn serve`, details in `docs/api.md`) with `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` and `/chat`, loading Silver once at startup. `/predict` is an honest baseline (`baseline-ward-type-median-v1`, median of same-ward comparables with small heuristic adjustments), not a trained model, until a model is promoted. `/market/heatmap` waits for geocoding. No auth or rate limiting yet; localhost only
 - **UI (decided 2026-11-17: built now, before the backend, on mock data):** React (Vite + TypeScript) in `web/`, plain flat design (no gradients, no decorative icons, no long intro text). Two views: Định giá (form → estimate, interval, factors, comparables) and Thị trường (ward table + weekly trend; the H3 heatmap waits for geocoding). The API contract lives in `web/src/api/types.ts`; endpoints: `POST /predict`, `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz`. Without `VITE_API_URL` the app uses synthetic mock data; the FastAPI endpoints connect later
 - **Ops dashboard:** Grafana or Metabase over Postgres for freshness, audits and live error
 - Rate limiting and `/predict` caching from the first public deploy

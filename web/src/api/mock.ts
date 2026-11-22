@@ -1,6 +1,8 @@
 // Synthetic data only. Deterministic: no Math.random, no crawled data.
 import type {
   Api,
+  ChatListing,
+  ChatResponse,
   Comparable,
   PredictRequest,
   PredictResponse,
@@ -169,7 +171,39 @@ function marketTrends(): TrendPoint[] {
 
 const wait = (): Promise<void> => new Promise((r) => setTimeout(r, 300 + (Date.now() % 200)));
 
+function chatReply(question: string): ChatResponse {
+  const ward = WARDS.find((w) => question.toLowerCase().includes(w.toLowerCase())) ?? "Hải Châu";
+  const listings: ChatListing[] = [0, 1, 2].map((i) => {
+    const a = 50 + Math.floor(hash(question + "a" + i) * 80);
+    const f = 0.85 + hash(question + "p" + i) * 0.3;
+    return {
+      listing_id: `mau:${i + 1}`,
+      title: `Nhà ${a} m² tại ${ward} (mẫu)`,
+      ward_new: ward,
+      property_type: "house",
+      price_vnd: Math.round((ppm2(ward, "house") * f * a) / 1e6) * 1e6,
+      area_m2: a,
+      source_url: "#",
+    };
+  });
+  return {
+    answer:
+      `Có ${listings.length} tin mẫu ở ${ward}:\n` +
+      listings.map((l) => `- ${l.title} [${l.listing_id}]`).join("\n"),
+    mode: "offline",
+    model: null,
+    listing_ids: listings.map((l) => l.listing_id),
+    listings,
+    notice: null,
+  };
+}
+
 export const mockApi: Api = {
+  async chat(messages) {
+    await wait();
+    const last = messages[messages.length - 1];
+    return chatReply(last ? last.content : "");
+  },
   async predict(req) {
     await wait();
     return predict(req);

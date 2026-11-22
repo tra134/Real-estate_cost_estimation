@@ -58,9 +58,34 @@ export interface TrendPoint {
   listings: number;
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatListing {
+  listing_id: string;
+  title: string;
+  ward_new: string | null;
+  property_type: string | null;
+  price_vnd: number | null;
+  area_m2: number | null;
+  source_url: string | null;
+}
+
+export interface ChatResponse {
+  answer: string;
+  mode: "llm" | "offline";
+  model: string | null;
+  listing_ids: string[];
+  listings: ChatListing[];
+  notice: string | null;
+}
+
 export interface Api {
   predict(req: PredictRequest): Promise<PredictResponse>;
   wards(): Promise<string[]>;
   marketWards(): Promise<WardMarket[]>;
   marketTrends(): Promise<TrendPoint[]>;
+  chat(messages: ChatMessage[]): Promise<ChatResponse>;
 }

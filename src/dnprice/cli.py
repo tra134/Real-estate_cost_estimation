@@ -63,7 +63,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     rag.add_argument("--min-price", type=float, default=None)
     rag.add_argument("--max-price", type=float, default=None)
     rag.add_argument("--k", type=int, default=8)
+    serve = commands.add_parser("serve", help="run the FastAPI service (needs the `api` extra)")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
     args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        return _run_serve(args.host, args.port, args.silver)
 
     if args.command == "rag-search":
         return _run_rag_search(args)
@@ -84,6 +91,20 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     ds = args.ds or datetime.now(LOCAL_TZ).date().isoformat()
     return _run_count(ds, args.max_pages, args.db)
+
+
+def _run_serve(host: str, port: int, silver: Path) -> int:
+    try:
+        import uvicorn
+
+        from dnprice.api.app import create_app
+    except ImportError:
+        print("The API needs the `api` extra: run `uv sync --extra api`", file=sys.stderr)
+        return 1
+    app = create_app(silver)
+    print(f"serving {len(app.state.dn.retriever)} listings from {silver} on {host}:{port}")
+    uvicorn.run(app, host=host, port=port)
+    return 0
 
 
 def _run_rag_search(args: argparse.Namespace) -> int:
