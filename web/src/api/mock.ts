@@ -275,19 +275,23 @@ function listings(q: ListingsQuery): ListingsResponse {
 // Ward -> how thin the data is (listings per period); thin wards show the "low data" state.
 const THIN_WARDS: Record<string, number> = { "Bà Nà": 1.2, "Hòa Vang": 2.5, "Hải Vân": 3 };
 
-function trendSeries(ward: string | null, type: PropertyType | null, interval: "week" | "day", periods: number) {
+function trendSeries(ward: string | null, type: PropertyType | null, interval: "day" | "week" | "month", periods: number) {
   const step = interval === "week" ? 7 : 1;
   const end = interval === "week" ? Date.UTC(2026, 10, 16) : Date.UTC(2026, 10, 30);
+  const periodStart = (i: number): string =>
+    interval === "month"
+      ? new Date(Date.UTC(2026, 10 - (periods - 1 - i), 1)).toISOString().slice(0, 10)
+      : new Date(end - (periods - 1 - i) * step * 86400000).toISOString().slice(0, 10);
   const base = ward ? (WARD_BASE[ward] ?? 40) : CITY_AVG;
   const mult = type ? TYPE_MULT[type] : 1;
   const thin = ward ? (THIN_WARDS[ward] ?? 0) : 0;
   const key = (ward ?? "city") + (type ?? "all") + interval;
   const drift = (hash(key + "drift") - 0.35) * (interval === "week" ? 0.012 : 0.002);
-  const perPeriod = interval === "week" ? 24 : 4;
+  const perPeriod = interval === "month" ? 100 : interval === "week" ? 24 : 4;
   return Array.from({ length: periods }, (_, i) => {
-    const date = new Date(end - (periods - 1 - i) * step * 86400000).toISOString().slice(0, 10);
+    const date = periodStart(i);
     const count = thin
-      ? Math.floor(hash(key + "n" + i) * thin * (interval === "week" ? 3 : 1))
+      ? Math.floor(hash(key + "n" + i) * thin * (interval === "month" ? 12 : interval === "week" ? 3 : 1))
       : Math.round(perPeriod * (0.6 + hash(key + "n" + i) * 0.9) * (ward ? 0.5 + base / 160 : 6));
     const noise = 1 + (hash(key + "v" + i) - 0.5) * (thin ? 0.08 : 0.03);
     const median = count === 0 ? null : Math.round((base * mult * M * (1 + drift * i) * noise) / 1e5) * 1e5;

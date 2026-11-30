@@ -206,6 +206,24 @@ def test_day_interval(client: TestClient) -> None:
     assert body["interval"] == "day"
 
 
+def test_month_interval_groups_by_calendar_month(client: TestClient) -> None:
+    body = _trend(client, **HC, interval="month", periods=3)
+    pts = body["points"]
+    assert [p["period_start"] for p in pts] == ["2026-09-01", "2026-10-01", "2026-11-01"]
+    assert [p["listing_count"] for p in pts] == [0, 5, 19]
+    assert pts[1]["median_price_per_m2_vnd"] == pytest.approx(40e6)
+    assert pts[2]["median_price_per_m2_vnd"] == pytest.approx(75e6)
+    # October holds the earliest crawl (10-20); November runs past the data's last day (11-25)
+    assert [p["backlog"] for p in pts] == [False, True, False]
+    assert [p["partial"] for p in pts] == [False, False, True]
+    assert body["change"]["first_to_last_pct"] is None and body["interval"] == "month"
+
+
+def test_month_window_crosses_a_year_boundary(client: TestClient) -> None:
+    starts = [p["period_start"] for p in _trend(client, interval="month", periods=12)["points"]]
+    assert starts[0] == "2025-12-01" and starts[-1] == "2026-11-01" and len(set(starts)) == 12
+
+
 def test_ward_match_ignores_case_and_accents(client: TestClient) -> None:
     assert _trend(client, ward="hai chau")["ward"] == "Hải Châu"
 
@@ -217,9 +235,10 @@ def test_unknown_ward_is_422_in_vietnamese(client: TestClient) -> None:
 
 
 def test_bad_params_are_422(client: TestClient) -> None:
-    for params in ({"periods": 0}, {"periods": 53}, {"interval": "month"}, {"property_type": "x"}):
+    for params in ({"periods": 0}, {"periods": 367}, {"interval": "year"}, {"property_type": "x"}):
         assert client.get("/market/trend", params=params).status_code == 422
     assert len(_trend(client, periods=52)["points"]) == 52
+    assert len(_trend(client, interval="day", periods=366)["points"]) == 366  # one year of days
 
 
 def test_price_changes_from_versions(client: TestClient) -> None:

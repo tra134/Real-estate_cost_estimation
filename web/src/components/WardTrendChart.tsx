@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TrendInterval, TrendPeriod } from "../api/types";
-import { formatDayMonth, formatPpm2 } from "../format";
+import { formatDayMonth, formatMonthYear, formatPpm2 } from "../format";
 import { useElementWidth } from "../useElementWidth";
 import "./WardTrendChart.css";
 
@@ -13,7 +13,12 @@ interface Props {
 
 const PAD = { top: 14, right: 14, bottom: 30, left: 62 };
 
+function periodLabel(iso: string, interval: TrendInterval): string {
+  return interval === "month" ? formatMonthYear(iso) : formatDayMonth(iso);
+}
+
 function periodName(p: TrendPeriod, interval: TrendInterval): string {
+  if (interval === "month") return `Tháng ${formatMonthYear(p.period_start)}`;
   return interval === "week" ? `Tuần từ ${formatDayMonth(p.period_start)}` : `Ngày ${formatDayMonth(p.period_start)}`;
 }
 
@@ -140,7 +145,7 @@ export default function WardTrendChart({ points, cityPoints, interval, label }: 
         {points.map((p, i) =>
           i % every === 0 || i === n - 1 ? (
             <text key={p.period_start} className="wtc-axis" x={x(i)} y={H - 10} textAnchor="middle">
-              {formatDayMonth(p.period_start)}
+              {periodLabel(p.period_start, interval)}
             </text>
           ) : null,
         )}
@@ -215,7 +220,7 @@ export default function WardTrendChart({ points, cityPoints, interval, label }: 
             <tbody>
               {points.map((p, i) => (
                 <tr key={p.period_start}>
-                  <td>{formatDayMonth(p.period_start)}</td>
+                  <td>{periodLabel(p.period_start, interval)}</td>
                   <td className="num">{p.median_price_per_m2_vnd !== null ? formatPpm2(p.median_price_per_m2_vnd) : "—"}</td>
                   {cityPoints && (
                     <td className="num">

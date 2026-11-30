@@ -8,8 +8,32 @@ import WardTrendChart from "./WardTrendChart";
 import "./TrendSection.css";
 
 const WARD_KEY = "trend_ward";
-const PERIODS: Record<TrendInterval, number> = { week: 12, day: 14 };
-const UNIT: Record<TrendInterval, string> = { week: "tuần", day: "ngày" };
+type TrendRange = "1m" | "3m" | "6m" | "1y";
+const RANGES: { id: TrendRange; label: string }[] = [
+  { id: "1m", label: "1 tháng" },
+  { id: "3m", label: "3 tháng" },
+  { id: "6m", label: "6 tháng" },
+  { id: "1y", label: "1 năm" },
+];
+// Number of periods that cover each range. null = that granularity makes no sense there
+// (one monthly point for "1 tháng", or hundreds of crowded daily points for 6 months+).
+const PERIODS: Record<TrendInterval, Record<TrendRange, number | null>> = {
+  day: { "1m": 30, "3m": 91, "6m": null, "1y": null },
+  week: { "1m": 5, "3m": 13, "6m": 26, "1y": 52 },
+  month: { "1m": null, "3m": 3, "6m": 6, "1y": 12 },
+};
+const INTERVALS: { id: TrendInterval; label: string }[] = [
+  { id: "day", label: "Ngày" },
+  { id: "week", label: "Tuần" },
+  { id: "month", label: "Tháng" },
+];
+const UNIT: Record<TrendInterval, string> = { day: "ngày", week: "tuần", month: "tháng" };
+
+/** The finest granularity that suits a range, used when the current one does not. */
+function fitInterval(range: TrendRange, interval: TrendInterval): TrendInterval {
+  if (PERIODS[interval][range] !== null) return interval;
+  return range === "1m" ? "day" : "week";
+}
 const LOW_NOTE = "Dữ liệu còn ít, xu hướng chỉ mang tính tham khảo.";
 
 function Delta({ label, value, sub, weak }: { label: string; value: number | null; sub: string; weak: boolean }) {
@@ -36,6 +60,7 @@ export default function TrendSection() {
   const [wards, setWards] = useState<string[]>([]);
   const [ward, setWard] = useState<string>(() => getParam(WARD_KEY) ?? readStored(WARD_KEY) ?? "");
   const [type, setType] = useState<"" | PropertyType>("house");
+  const [range, setRange] = useState<TrendRange>("3m");
   const [interval, setInterval] = useState<TrendInterval>("week");
   const [data, setData] = useState<MarketTrendResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +88,7 @@ export default function TrendSection() {
     setLoading(true);
     setError(null);
     api
-      .marketTrend({ ward: ward || undefined, property_type: type || undefined, interval, periods: PERIODS[interval] })
+      .marketTrend({ ward: ward || undefined, property_type: type || undefined, interval, periods: PERIODS[interval][range] ?? 13 })
       .then((res) => id === reqId.current && setData(res))
       .catch((e: unknown) => {
         if (id !== reqId.current) return;
@@ -71,7 +96,12 @@ export default function TrendSection() {
         setError(friendlyError(e, "xu hướng giá"));
       })
       .finally(() => id === reqId.current && setLoading(false));
-  }, [ward, type, interval]);
+  }, [ward, type, interval, range]);
+
+  function pickRange(r: TrendRange) {
+    setRange(r);
+    setInterval((cur) => fitInterval(r, cur));
+  }
 
   function pickWard(w: string) {
     setWard(w);
@@ -118,15 +148,37 @@ export default function TrendSection() {
           </select>
         </div>
         <div className="field">
-          <span className="trend-lbl" id="trend-int-l">
-            Theo
+          <span className="trend-lbl" id="trend-range-l">
+            Khoảng thời gian
           </span>
-          <div className="seg" role="group" aria-labelledby="trend-int-l">
-            {(["week", "day"] as TrendInterval[]).map((i) => (
-              <button key={i} type="button" aria-pressed={i === interval} onClick={() => setInterval(i)}>
-                {i === "week" ? "Tuần" : "Ngày"}
+          <div className="seg" role="group" aria-labelledby="trend-range-l">
+            {RANGES.map((r) => (
+              <button key={r.id} type="button" aria-pressed={r.id === range} onClick={() => pickRange(r.id)}>
+                {r.label}
               </button>
             ))}
+          </div>
+        </div>
+        <div className="field">
+          <span className="trend-lbl" id="trend-int-l">
+            Thống kê theo
+          </span>
+          <div className="seg" role="group" aria-labelledby="trend-int-l">
+            {INTERVALS.map((i) => {
+              const allowed = PERIODS[i.id][range] !== null;
+              return (
+                <button
+                  key={i.id}
+                  type="button"
+                  aria-pressed={i.id === interval}
+                  disabled={!allowed}
+                  title={allowed ? undefined : `Không dùng được với khoảng ${RANGES.find((r) => r.id === range)?.label}`}
+                  onClick={() => setInterval(i.id)}
+                >
+                  {i.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </form>

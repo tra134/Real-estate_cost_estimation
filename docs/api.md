@@ -60,8 +60,8 @@ Trend of the median asking price/m² for one ward and/or property type, for the 
 |---|---|---|
 | `ward` | whole city | a known `ward_new`, matched ignoring case and accents; unknown gives `422` `"Không tìm thấy phường: ..."` |
 | `property_type` | any | `house`, `apartment`, `land`, `villa`, `shophouse` or `other` |
-| `interval` | `week` | `week` (periods start on Monday) or `day`; dates are UTC |
-| `periods` | 12 | 1 to 52 periods, ending at the newest `first_seen_at` in the data (not the wall clock) |
+| `interval` | `week` | `day`, `week` (periods start on Monday) or `month` (calendar months, start on the 1st); dates are UTC. A month is `partial` until the data reaches its last day |
+| `periods` | 12 | 1 to 366 periods (366 = one year of days), ending at the newest `first_seen_at` in the data (not the wall clock). The UI maps its ranges 1 tháng / 3 tháng / 6 tháng / 1 năm to e.g. 5 / 13 / 26 / 52 weeks or 3 / 6 / 12 months |
 
 Response:
 

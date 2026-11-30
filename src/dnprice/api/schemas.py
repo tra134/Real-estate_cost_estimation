@@ -142,7 +142,7 @@ class PriceChanges(BaseModel):
 class MarketTrendResponse(BaseModel):
     ward: str | None
     property_type: ListingPropertyType | None
-    interval: Literal["week", "day"]
+    interval: Literal["day", "week", "month"]
     points: list[TrendPointV2]
     city_points: list[TrendPointV2]
     change: TrendChange

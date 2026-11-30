@@ -118,7 +118,7 @@ export interface ListingsResponse {
   items: Listing[];
 }
 
-export type TrendInterval = "week" | "day";
+export type TrendInterval = "day" | "week" | "month";
 
 export interface TrendPeriod {
   period_start: string; // ISO date
