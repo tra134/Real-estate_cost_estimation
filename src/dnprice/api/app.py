@@ -1,6 +1,7 @@
 """FastAPI app: data is loaded once when the app is created, so a restart reloads it."""
 
 import importlib
+import json
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -8,10 +9,22 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from dnprice.api import market
+from dnprice.api.limits import (
+    CACHE_SIZE_ENV,
+    DEFAULT_CACHE_SIZE,
+    DEFAULT_RATE_CHAT,
+    DEFAULT_RATE_DEFAULT,
+    RATE_CHAT_ENV,
+    RATE_DEFAULT_ENV,
+    LRUCache,
+    RateLimitMiddleware,
+    TokenBucketLimiter,
+    env_int,
+)
 from dnprice.api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -20,6 +33,7 @@ from dnprice.api.schemas import (
     TrendPoint,
     WardMarket,
 )
+from dnprice.parse.common import fold
 from dnprice.rag.advisor import Advisor
 from dnprice.rag.search import Retriever
 from dnprice.rag.store import build_documents
@@ -38,10 +52,11 @@ class AppState:
     market: list[dict[str, Any]]
     trends: list[dict[str, Any]]
     wards: list[str]
+    predict_cache: LRUCache = field(default_factory=lambda: LRUCache(0))
     loaded_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
 
 
-def load_state(silver_root: Path) -> AppState:
+def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
     docs = build_documents(silver_root)
     retriever = Retriever(docs)
     return AppState(
@@ -51,7 +66,28 @@ def load_state(silver_root: Path) -> AppState:
         market=market.ward_market(docs),
         trends=market.trends(docs),
         wards=[w for w in retriever.wards() if market.is_real_ward(w)],
+        # The cache lives on the state, so loading new Silver starts with an empty cache.
+        predict_cache=LRUCache(
+            env_int(CACHE_SIZE_ENV, DEFAULT_CACHE_SIZE) if cache_size is None else cache_size
+        ),
     )
+
+
+def reload_silver(app: FastAPI) -> AppState:
+    """Load Silver again and swap it in. The old state's /predict cache goes with it."""
+    old: AppState = app.state.dn
+    new = load_state(old.silver_root, cache_size=old.predict_cache.maxsize)
+    app.state.dn = new
+    return new
+
+
+def predict_cache_key(body: dict[str, Any]) -> str:
+    """Same estimate, same key: ignore ward case/accents, spacing and field order."""
+    norm = {
+        k: fold(v) if k in ("ward_new", "street") and isinstance(v, str) else v
+        for k, v in body.items()
+    }
+    return json.dumps(norm, sort_keys=True, ensure_ascii=False)
 
 
 def _import_route_module(name: str) -> ModuleType:
@@ -68,6 +104,13 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
     state = load_state(root)
     app = FastAPI(title="dnprice", version="0.1.0")
     app.state.dn = state
+
+    # Added before CORS so CORS is outermost and 429 responses still carry CORS headers.
+    app.add_middleware(
+        RateLimitMiddleware,
+        chat=TokenBucketLimiter(env_int(RATE_CHAT_ENV, DEFAULT_RATE_CHAT)),
+        default=TokenBucketLimiter(env_int(RATE_DEFAULT_ENV, DEFAULT_RATE_DEFAULT)),
+    )
 
     extra = [o.strip() for o in os.environ.get(CORS_ENV, "").split(",") if o.strip()]
     app.add_middleware(
@@ -104,12 +147,25 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
         return get_state(request).trends
 
     @app.post("/predict", response_model=PredictResponse)
-    def predict(req: PredictRequest, request: Request) -> dict[str, Any]:
+    def predict(req: PredictRequest, request: Request, response: Response) -> dict[str, Any]:
         module = _import_route_module("dnprice.api.predict")
         s = get_state(request)
-        result: dict[str, Any] = module.predict(
-            req.model_dump(exclude_none=True), s.retriever, s.market
-        )
+        body = req.model_dump(exclude_none=True)
+        key = predict_cache_key(body)
+        cached: dict[str, Any] | None = s.predict_cache.get(key)
+        if cached is not None:
+            response.headers["X-Cache"] = "hit"
+            return cached
+        try:
+            result: dict[str, Any] = module.predict(body, s.retriever, s.market)
+        except module.UnknownWardError as exc:
+            raise HTTPException(422, f"Không tìm thấy phường: {body['ward_new']}") from exc
+        except module.NoComparablesError as exc:
+            raise HTTPException(404, "Chưa có tin rao so sánh để định giá.") from exc
+        except ValueError as exc:
+            raise HTTPException(422, "Dữ liệu đầu vào không hợp lệ.") from exc
+        s.predict_cache.put(key, result)
+        response.headers["X-Cache"] = "miss"
         return result
 
     @app.post("/chat", response_model=ChatResponse)

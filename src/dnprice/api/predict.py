@@ -25,6 +25,14 @@ WEAK_LEGAL = {"hdmb", "dang_cho_so", "so_chung"}
 N_COMPARABLES = 5
 
 
+class UnknownWardError(ValueError):
+    """The requested ward is not in the loaded Silver."""
+
+
+class NoComparablesError(ValueError):
+    """Silver holds no listing to compare with."""
+
+
 def _quantile(values: list[float], q: float) -> float:
     s = sorted(values)
     pos = (len(s) - 1) * q
@@ -77,7 +85,7 @@ def predict(
     ward_in = str(req.get("ward_new") or "")
     canon = {fold(w): w for w in retriever.wards()}
     if fold(ward_in) not in canon:
-        raise ValueError(f"unknown ward: {ward_in}")
+        raise UnknownWardError(f"unknown ward: {ward_in}")
     ward = canon[fold(ward_in)]
     ptype = str(req.get("property_type") or "")
 
@@ -94,7 +102,7 @@ def predict(
             level, comps = name, docs
             break
     if not comps:
-        raise ValueError("no comparable listings available")
+        raise NoComparablesError("no comparable listings available")
 
     ppm = [float(d["price_per_m2_vnd"]) for d in comps]
     median_ppm = statistics.median(ppm)
@@ -157,4 +165,4 @@ def predict(
     }
 
 
-__all__ = ["MODEL_VERSION", "predict"]
+__all__ = ["MODEL_VERSION", "NoComparablesError", "UnknownWardError", "predict"]

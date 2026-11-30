@@ -46,6 +46,7 @@
 - Phase-2 skeleton as code (PR #39): `docker-compose.yml` (PostGIS, MLflow 3.4.0, Airflow 3.0.6 LocalExecutor), thin DAGs (`ingest_mogi`, `ingest_muaban`, asset-triggered `silver_daily`, `gold_daily` placeholder), `Makefile`, `docs/runbook.md`, static DAG test. First started 2026-11-30 at the owner's go-ahead: all services healthy, the four DAGs parse (paused), ~2.2 GB RAM; three first-start fixes are in `docs/runbook.md`. No DAG triggered yet; the systemd timer stays the scheduler
 - Frontier fetches never-seen listings first (PR #40), so a daily fetch cap can't starve new listings
 - Muaban crawls three Da Nang sale categories (PR #41): houses/villas, apartments, land; sources have `feeds`, `--max-pages` per feed; Muaban fetch cap 600/day (`DNPRICE_MUABAN_MAX_FETCH`), ~630 requests at the same 5 s rate
+- Serving hardening: per-IP token-bucket rate limiting (`/chat` 10/min, others 120/min, `/healthz` exempt, 429 + `Retry-After`; `DNPRICE_RATE_LIMIT_CHAT`/`_DEFAULT`, 0 disables), a 1024-entry LRU `/predict` cache (`X-Cache`, cleared on Silver reload), `/predict` returns 422/404 instead of 500 for an unknown ward or no comparables, and k6 scripts in `tests/load/` (p95 `/predict` 28 ms at 20 VUs). Still open before a public deploy: auth and a trusted-proxy client-IP setting
 
 ### Do next, in order
 
