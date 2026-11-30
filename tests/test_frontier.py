@@ -101,7 +101,8 @@ def test_next_day_requeues_fetched_rows_only(frontier: Frontier) -> None:
     next_day = T0 + timedelta(days=1)
     frontier.discover("s", [("1", "u"), ("3", "u")], next_day)  # "2" is gone from the site
     assert frontier.summary("s") == {"pending": 1, "fetched": 1, "failed": 1, "dead": 0}
-    assert [r.listing_key for r in frontier.due("s", next_day, 10)] == ["1", "3"]
+    # "3" was never fetched, so it comes before the re-queued "1"
+    assert [r.listing_key for r in frontier.due("s", next_day, 10)] == ["3", "1"]
 
 
 def test_naive_datetime_rejected(frontier: Frontier) -> None:
