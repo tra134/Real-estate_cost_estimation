@@ -40,6 +40,23 @@ def test_listing_page_url() -> None:
     assert SOURCE.listing_page_url(3).endswith("/ban-nha-da-nang?page=3")
 
 
+def test_feeds_are_the_da_nang_sale_categories() -> None:
+    assert SOURCE.feeds == (
+        "ban-nha-da-nang",
+        "ban-can-ho-chung-cu-da-nang",
+        "ban-dat-da-nang",
+    )
+    assert SOURCE.listing_page_url(1, 1) == (
+        "https://muaban.net/bat-dong-san/ban-can-ho-chung-cu-da-nang"
+    )
+    assert SOURCE.listing_page_url(2, 2) == (
+        "https://muaban.net/bat-dong-san/ban-dat-da-nang?page=2"
+    )
+    for feed in range(len(SOURCE.feeds)):  # no rentals, and every feed is Da Nang
+        url = SOURCE.listing_page_url(1, feed)
+        assert "thue" not in url and url.endswith("da-nang")
+
+
 def test_parse_listing_page_gives_ids_and_absolute_urls() -> None:
     found = SOURCE.parse_listing_page(load(FIXTURES / "listing_page.json.gz"))
     assert len(found) == 5

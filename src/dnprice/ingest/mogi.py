@@ -60,8 +60,9 @@ _NOT_NAMES = {
 
 class MogiSource:
     name = "mogi"
+    feeds = ("mua-nha-dat",)  # one feed already covers every property type
 
-    def listing_page_url(self, page: int) -> str:
+    def listing_page_url(self, page: int, feed: int = 0) -> str:
         base = "https://mogi.vn/da-nang/mua-nha-dat"
         return base if page == 1 else f"{base}?cp={page}"
 

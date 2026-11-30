@@ -54,6 +54,24 @@ How v1 stays within these limits: non-commercial use, low request rates, no cont
 
 Terms can change without notice, so re-check every source before any public release or if the project's purpose changes.
 
+## Decision 2026-11-30: Muaban crawls three Da Nang sale categories
+
+The daily crawl was finding only about 5 new listings a day, and Muaban was read from one category (`ban-nha-da-nang`, houses and villas). Checked with one page request each (robots.txt allows all three; it only blocks `/dashboard/` and `/8zr2/`), using the project User-Agent, 5 s apart:
+
+| Category path under `https://muaban.net/bat-dong-san/` | Content | Notes |
+|---|---|---|
+| `ban-nha-da-nang` | houses, villas | unchanged |
+| `ban-can-ho-chung-cu-da-nang` | apartments | new; page 1 is 20 sale listings, all `city_id` 15 (Da Nang) |
+| `ban-dat-da-nang` | land (`dat tho cu`, `dat du an khu dan cu`) | new; page 1 is 20 sale listings, all Da Nang |
+
+Not used: `ban-nha-dat-chung-cu` (national, not Da Nang) and all rental paths. `ban-biet-thu-villa-penthouse-da-nang` is a sub-list of villas already seen through the house category, so it is left out.
+
+Design: a source lists its `feeds` (Muaban: the three paths above, Mogi: one). `--max-pages` applies to each feed, so Muaban asks for up to 3 x `--max-pages` listing pages. A feed that fails is noted in the report and the others still run. A block or robots refusal in any feed ends the source. Frontier keys are still the Muaban listing id, so a listing seen in two feeds is stored once. Mogi's `mua-nha-dat` already covers every type, so it has a single feed.
+
+Request budget per day for Muaban with the current timer (`--max-pages 10 --max-fetch 200`, 5 s per request): at most 30 listing pages plus 200 detail pages, about 230 requests, around 19 minutes. Before this change it was 210. Only new listings are fetched in detail, so a typical day is far below the cap once the first backlog is drained. The first days will fetch the existing apartment and land listings (up to 200 per day until cleared).
+
+Parsing: two apartment and two land samples were saved as scrubbed fixtures (`tests/fixtures/muaban/71387163`, `71399684`, `71384127`, `71384998`). The existing parser already gives `apartment` and `land` with price, area, ward and frontage, so the parser version is unchanged. For apartments `street` falls back to the project name when the address has no `Đường` part.
+
 ## Still to do
 
 - [ ] Count new Da Nang listings per day on Mogi and Muaban for 7 days

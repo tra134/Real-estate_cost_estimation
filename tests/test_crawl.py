@@ -19,8 +19,11 @@ class FakeSource:
 
     name = "fake"
 
-    def listing_page_url(self, page: int) -> str:
-        return f"list{page}"
+    def __init__(self, feeds: tuple[str, ...] = ("main",)) -> None:
+        self.feeds = feeds
+
+    def listing_page_url(self, page: int, feed: int = 0) -> str:
+        return f"list{page}" if feed == 0 else f"feed{feed}-list{page}"
 
     def parse_listing_page(self, html: str) -> dict[str, str]:
         keys = html.split()
@@ -65,9 +68,10 @@ def crawl(
     now: datetime = NOW,
     max_pages: int = 3,
     max_fetch: int | None = None,
+    source: FakeSource | None = None,
 ) -> Any:
     return run_crawl(
-        FakeSource(), fetcher, frontier, tmp_path / "bronze", now, max_pages, max_fetch
+        source or FakeSource(), fetcher, frontier, tmp_path / "bronze", now, max_pages, max_fetch
     )
 
 
@@ -190,3 +194,45 @@ def test_gzip_files_are_valid(frontier: Frontier, tmp_path: Path) -> None:
     crawl(frontier, FakeFetcher({"list1": "a", "list2": "", "detail/a": "A"}), tmp_path)
     (path,) = (tmp_path / "bronze").rglob("a.json.gz")
     assert gzip.decompress(path.read_bytes()).startswith(b"{")
+
+
+def test_every_feed_is_paged_and_shared_listings_count_once(
+    frontier: Frontier, tmp_path: Path
+) -> None:
+    fetcher = FakeFetcher(
+        {"list1": "a b", "list2": "", "feed1-list1": "b c", "feed1-list2": ""}
+        | {"detail/a": "A", "detail/b": "B", "detail/c": "C"}
+    )
+    report = crawl(frontier, fetcher, tmp_path, source=FakeSource(("main", "second")))
+    assert (report.pages, report.discovered, report.new, report.fetched) == (2, 4, 3, 3)
+    assert fetcher.requested[:4] == ["list1", "list2", "feed1-list1", "feed1-list2"]
+
+
+def test_max_pages_applies_to_each_feed(frontier: Frontier, tmp_path: Path) -> None:
+    fetcher = FakeFetcher(
+        {"list1": "a", "list2": "b", "feed1-list1": "c", "feed1-list2": "d"}
+        | {f"detail/{k}": k.upper() for k in "abcd"}
+    )
+    report = crawl(frontier, fetcher, tmp_path, max_pages=2, source=FakeSource(("main", "second")))
+    assert report.pages == 4
+    assert report.new == 4
+
+
+def test_a_failing_feed_does_not_stop_the_others(frontier: Frontier, tmp_path: Path) -> None:
+    fetcher = FakeFetcher(
+        {"list1": "a", "list2": "", "feed1-list1": "FAIL", "feed2-list1": "c", "feed2-list2": ""}
+        | {"detail/a": "A", "detail/c": "C"}
+    )
+    report = crawl(frontier, fetcher, tmp_path, source=FakeSource(("main", "bad", "third")))
+    assert report.new == 2
+    assert report.fetched == 2
+    assert report.error is not None and "bad" in report.error
+    assert report.ok
+
+
+def test_a_block_in_a_later_feed_ends_the_source(frontier: Frontier, tmp_path: Path) -> None:
+    fetcher = FakeFetcher({"list1": "a", "list2": "", "feed1-list1": "BLOCK"})
+    report = crawl(frontier, fetcher, tmp_path, source=FakeSource(("main", "second")))
+    assert report.blocked
+    assert report.fetched == 0
+    assert "detail/a" not in fetcher.requested
