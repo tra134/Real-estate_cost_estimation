@@ -17,6 +17,7 @@ from dnprice.ingest.mogi import MogiSource
 from dnprice.ingest.muaban import MuabanSource
 from dnprice.lifecycle.backtest import backtest_report, format_report
 from dnprice.lifecycle.score import DEFAULT_SCORES, score_day
+from dnprice.ops.health import check_health
 from dnprice.parse.registry import default_parsers
 from dnprice.silver.build import DEFAULT_SILVER, build_current, build_silver
 from dnprice.silver.clusters import build_clusters
@@ -43,6 +44,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--source", help="only this source")
     audit.add_argument("--root", type=Path, default=DEFAULT_BRONZE)
     audit.add_argument("--sample", type=int, help="scan a random sample of N files")
+    health = commands.add_parser(
+        "crawl-health", help="report which recent daily runs finished; exit 1 if the latest failed"
+    )
+    health.add_argument("--days", type=int, default=7)
+    health.add_argument("--logs", type=Path, default=Path("data/logs"))
+    health.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
+    health.add_argument(
+        "--min-new-week", type=int, default=5, help="warn if fewer new listings in 7 days"
+    )
     silver = commands.add_parser("silver", help="parse one Bronze day into Silver tables")
     silver.add_argument("--ds", help="partition date YYYY-MM-DD (default: today, UTC)")
     silver.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
@@ -103,6 +113,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "rag-search":
         return _run_rag_search(args)
+
+    if args.command == "crawl-health":
+        report = check_health(args.logs, args.bronze, args.days, min_new_week=args.min_new_week)
+        print(report.format())
+        return report.exit_code
 
     if args.command == "silver":
         return _run_silver(

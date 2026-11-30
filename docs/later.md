@@ -11,6 +11,18 @@ Both timers are on, with `loginctl enable-linger`, so they also run when logged 
 
 A missed run happens at next boot (`Persistent=true`). Check with `systemctl --user list-timers 'dnprice-*'`. Turn off with `systemctl --user disable --now dnprice-crawl.timer dnprice-backup.timer`.
 
+## Crawl alerts and heartbeat
+
+The daily script logs `dn crawl-health` at the start of each run, so an earlier day that stopped half-way (`INCOMPLETE`) or never ran (`MISSED`) appears in the next log. Run it by hand any time: `uv run dn crawl-health` (exit 1 if the latest expected day failed; it also warns when fewer than 5 new listings arrived in 7 days, `--min-new-week` changes that).
+
+A laptop that sleeps or is off cannot report its own death, so the heartbeat is an outside service that expects a ping every day and tells you when it does not come. Not set up yet. To enable it later:
+
+1. Create a free check on healthchecks.io (or any service with the same URL style), schedule "every 1 day", grace about 3 hours. Copy its ping URL
+2. Put the URL in an env file the unit reads, outside git: `~/.config/dnprice/heartbeat.env` containing `DNPRICE_HEARTBEAT_URL=https://hc-ping.com/<uuid>`. Add `EnvironmentFile=-%h/.config/dnprice/heartbeat.env` to `dnprice-crawl.service`, then run `systemctl --user daemon-reload`
+3. The script pings the URL after each run, and `<url>/fail` when the run failed. A failed ping never fails the run. If `notify-send` is installed, a failure also shows a desktop notification
+
+Quick test without a crawl: `curl -m 10 <url>` and `curl -m 10 <url>/fail`.
+
 ## Drive backup
 
 Backup target is Google Drive, through the `gdrive:` rclone remote. Everything goes into one folder, `dnprice/data/` on Drive, with subfolders `bronze`, `silver`, `gold`, `logs` and `state`. Nothing is written anywhere else on Drive. Bronze is only ever copied, so a file deleted on the laptop stays on Drive.
