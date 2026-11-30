@@ -54,6 +54,15 @@ How v1 stays within these limits: non-commercial use, low request rates, no cont
 
 Terms can change without notice, so re-check every source before any public release or if the project's purpose changes.
 
+## Listing order check (2026-11-30)
+
+Question: does the default listing order hide new listings behind boosted ones, so the daily crawl keeps seeing the same ones? Checked with about 6 requests per site, honest client name, `robots.txt` read first (neither site disallows query parameters or the listing paths; Mogi only blocks `gclid`/`wbraid` URLs).
+
+- **Mogi:** the sort dropdown is built by JavaScript (`/content/list.js`). Its options are `publish_desc` (labelled "Mặc định", sent as no parameter), `price_asc`, `price_desc`, `area_asc`, `area_desc`, passed as `?s=`. There is no separate newest-first option: the default already is posting date, newest first. Page 1 shows 8 listings dated "Hôm nay", then 25/11, 24/11, 24/11, 23/11, 22/11, 20/11, 20/11. The `?d=N` days filter returned "no results" for N=1 and 3, so it is not usable. `?sort=`, `?sp=` are ignored
+- **Muaban:** the filter data lists "Sắp xếp" (field `sort`): 0 default, 1 "Mới nhất", 2 and 3 by price. `?sort=1` returns the same 20 listings as the default, with only the order inside the midnight batch changed. Default page 1 is already ordered by `publish_at` descending: 6 listings published 05:01 to 15:52 today, then about 14 stamped 00:00 to 00:05 today. Those midnight stamps include old listing IDs (for example 70613131 against 7140xxxx for today's), so the site refreshes the posting time of existing listings daily
+- **Decision:** no change to `listing_page_url` for either source. Neither default order is a boosted ranking, so a sort parameter would not surface more new listings. The low `new=` counts mostly reflect real supply plus daily refreshes of old listings. Detection of genuinely new listings already works because a refreshed listing keeps its ID
+- **Muaban category:** `ban-nha-da-nang` covers houses, alley houses, frontage houses and villas. A broader national category `ban-nha-dat-chung-cu` exists (houses, land, apartments), but no Da Nang-wide one was found on the page. Not switched. Apartments and land would need separate Da Nang category URLs and a check that `parse/muaban.py` maps them to property types
+
 ## Decision 2026-11-30: Muaban crawls three Da Nang sale categories
 
 The daily crawl was finding only about 5 new listings a day, and Muaban was read from one category (`ban-nha-da-nang`, houses and villas). Checked with one page request each (robots.txt allows all three; it only blocks `/dashboard/` and `/8zr2/`), using the project User-Agent, 5 s apart:
@@ -68,7 +77,7 @@ Not used: `ban-nha-dat-chung-cu` (national, not Da Nang) and all rental paths. `
 
 Design: a source lists its `feeds` (Muaban: the three paths above, Mogi: one). `--max-pages` applies to each feed, so Muaban asks for up to 3 x `--max-pages` listing pages. A feed that fails is noted in the report and the others still run. A block or robots refusal in any feed ends the source. Frontier keys are still the Muaban listing id, so a listing seen in two feeds is stored once. Mogi's `mua-nha-dat` already covers every type, so it has a single feed.
 
-Request budget per day for Muaban with the current timer (`--max-pages 10 --max-fetch 200`, 5 s per request): at most 30 listing pages plus 200 detail pages, about 230 requests, around 19 minutes. Before this change it was 210. Only new listings are fetched in detail, so a typical day is far below the cap once the first backlog is drained. The first days will fetch the existing apartment and land listings (up to 200 per day until cleared).
+Request budget per day for Muaban: `daily-crawl.sh` passes `--max-pages 10` and `--max-fetch 600` for Muaban (`DNPRICE_MUABAN_MAX_FETCH`, 200 for Mogi), at 5 s per request: at most 30 listing pages plus 600 detail pages, about 630 requests, around 53 minutes. The request rate is unchanged; only the run is longer. The cap is higher because every listing still online is re-fetched once a day for its daily observation, and three categories show about 600 listings. The frontier fetches never-seen listings first (PR #40), so if the cap is ever reached, new listings are still fetched and only some re-observations are skipped.
 
 Parsing: two apartment and two land samples were saved as scrubbed fixtures (`tests/fixtures/muaban/71387163`, `71399684`, `71384127`, `71384998`). The existing parser already gives `apartment` and `land` with price, area, ward and frontage, so the parser version is unchanged. For apartments `street` falls back to the project name when the address has no `Đường` part.
 

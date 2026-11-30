@@ -49,7 +49,7 @@ Ids cited in earlier assistant turns are not trusted, because the caller supplie
 With no SDK (`anthropic` not installed) or no credentials, `answer()` still works and returns `mode="offline"` with a `notice` saying why. `query_parse.py` reads the question with rules:
 
 - money: "3 tỷ", "2,5 tỷ", "800 triệu", "3 tỷ rưỡi", "3 tỷ 500 triệu"; "dưới/tối đa" is a ceiling, "trên/từ" a floor, "từ X đến Y" a range, a bare amount ("tôi có 3 tỷ") is a ceiling
-- type: nhà, căn hộ, đất, biệt thự, shophouse
+- type: căn hộ/chung cư, đất/đất nền, biệt thự, shophouse, nhà. "nhà" is a house only with a house qualifier ("nhà phố", "nhà riêng", "nhà mặt tiền", "nhà hẻm/kiệt", "nhà 3 tầng") or, when bare, in a search question (a ward or a price/area/room filter was found, and no how-to word such as "giấy tờ", "thủ tục"). "nhà đất" is generic and sets no type; "nhà đầu tư", "nhà hàng" etc. are ignored.
 - ward: names from `retriever.wards()`, accent-insensitive, longest name first
 - "N phòng ngủ" / "N pn" (digits or "hai", "ba"), "N tầng", "trên/dưới N m²"
 - a follow-up question inherits the filters of earlier user messages

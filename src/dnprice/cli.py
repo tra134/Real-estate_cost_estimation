@@ -15,6 +15,9 @@ from dnprice.ingest.crawl import DetailSource, run_crawl
 from dnprice.ingest.frontier import Frontier
 from dnprice.ingest.mogi import MogiSource
 from dnprice.ingest.muaban import MuabanSource
+from dnprice.lifecycle.backtest import backtest_report, format_report
+from dnprice.lifecycle.score import DEFAULT_SCORES, score_day
+from dnprice.ops.health import check_health
 from dnprice.parse.registry import default_parsers
 from dnprice.silver.build import DEFAULT_SILVER, build_current, build_silver
 from dnprice.silver.clusters import build_clusters
@@ -41,6 +44,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--source", help="only this source")
     audit.add_argument("--root", type=Path, default=DEFAULT_BRONZE)
     audit.add_argument("--sample", type=int, help="scan a random sample of N files")
+    health = commands.add_parser(
+        "crawl-health", help="report which recent daily runs finished; exit 1 if the latest failed"
+    )
+    health.add_argument("--days", type=int, default=7)
+    health.add_argument("--logs", type=Path, default=Path("data/logs"))
+    health.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
+    health.add_argument(
+        "--min-new-week", type=int, default=5, help="warn if fewer new listings in 7 days"
+    )
     silver = commands.add_parser("silver", help="parse one Bronze day into Silver tables")
     silver.add_argument("--ds", help="partition date YYYY-MM-DD (default: today, UTC)")
     silver.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
@@ -64,6 +76,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     gold = commands.add_parser("gold-export", help="write the training file from Silver")
     gold.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
     gold.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    score = commands.add_parser(
+        "score", help="score listings first seen on a day with the baseline (live backtest)"
+    )
+    score.add_argument("--ds", required=True, help="date YYYY-MM-DD")
+    score.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    score.add_argument("--out", type=Path, default=DEFAULT_SCORES)
+    backtest = commands.add_parser(
+        "backtest-report", help="daily and rolling MdAPE, PPE10, PPE20 from score partitions"
+    )
+    backtest.add_argument("--days", type=int, default=28)
+    backtest.add_argument("--end", help="last day, YYYY-MM-DD (default: latest partition)")
+    backtest.add_argument("--scores", type=Path, default=DEFAULT_SCORES)
     rag = commands.add_parser("rag-search", help="search listings (advisor retrieval layer)")
     rag.add_argument("--q", default=None)
     rag.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
@@ -81,8 +105,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "serve":
         return _run_serve(args.host, args.port, args.silver)
 
+    if args.command == "score":
+        return _run_score(args.silver, args.out, args.ds)
+
+    if args.command == "backtest-report":
+        return _run_backtest(args.scores, args.days, args.end)
+
     if args.command == "rag-search":
         return _run_rag_search(args)
+
+    if args.command == "crawl-health":
+        report = check_health(args.logs, args.bronze, args.days, min_new_week=args.min_new_week)
+        print(report.format())
+        return report.exit_code
 
     if args.command == "silver":
         return _run_silver(
@@ -170,6 +205,23 @@ def _run_silver(bronze: Path, silver: Path, ds: str, geo_table: Path | None = No
     print(build_versions(silver).format())
     print(build_clusters(silver).format())
     return 0 if report.ok else 1
+
+
+def _run_score(silver: Path, out: Path, ds: str) -> int:
+    if not (silver / "listings_current" / "part.jsonl.gz").exists():
+        print(f"no listings_current under {silver}; run `dn silver` first")
+        return 1
+    print(score_day(silver, out, ds).format())
+    return 0
+
+
+def _run_backtest(scores: Path, days: int, end: str | None) -> int:
+    rows = backtest_report(scores, days, end)
+    if not rows:
+        print(f"no score partitions under {scores}; run `dn score --ds ...` first")
+        return 1
+    print(format_report(rows, days))
+    return 0
 
 
 def _run_gold_export(silver: Path, out: Path) -> int:
