@@ -39,7 +39,7 @@ def share(rows: dict[str, ParsedListing], field: str) -> float:
 
 
 def test_all_fixtures_parse(parsed: dict[str, ParsedListing]) -> None:
-    assert len(parsed) == 22
+    assert len(parsed) == 26
     for key, row in parsed.items():
         assert row.listing_id == f"muaban:{key}"
         assert row.parser_version == PARSER_VERSION
@@ -172,3 +172,50 @@ def test_page_floors_win_over_text() -> None:
 def test_text_without_numbers_leaves_both_none() -> None:
     row = parse_muaban(minimal(price=3e9, body="nhà đẹp, cách đường lớn 50m"))
     assert (row.road_width_m, row.floors) == (None, None)
+
+
+def test_hand_checked_apartment(parsed: dict[str, ParsedListing]) -> None:
+    r = parsed["71399684"]
+    assert r.source_url.startswith("https://muaban.net/bat-dong-san/ban-can-ho-chung-cu-")
+    assert r.property_type == "apartment"
+    assert r.price_vnd == 6_500_000_000
+    assert r.area_m2 == 92
+    assert r.bedrooms == 2
+    assert r.bathrooms == 2
+    assert r.legal_status == "so_hong"
+    assert r.ward_old == "Thuận Phước"
+    assert r.district_old == "Hải Châu"
+    assert r.ward_new == "Hải Châu"
+
+
+def test_second_apartment_is_an_apartment(parsed: dict[str, ParsedListing]) -> None:
+    r = parsed["71387163"]
+    assert r.property_type == "apartment"
+    assert r.price_vnd == 4_600_000_000
+    assert r.area_m2 == 73
+    assert r.bedrooms == 2
+    assert r.ward_new == "Ngũ Hành Sơn"
+
+
+def test_hand_checked_land_lot(parsed: dict[str, ParsedListing]) -> None:
+    r = parsed["71384127"]
+    assert r.source_url.startswith("https://muaban.net/bat-dong-san/ban-dat-tho-cu-")
+    assert r.property_type == "land"
+    assert r.price_vnd == 5_200_000_000
+    assert r.area_m2 == 110
+    assert r.frontage_m == 5.0
+    assert r.direction == "Đông Nam"
+    assert r.street == "Đường Đặng Hồi Xuân"
+    assert r.ward_old == "Hoà Quý"
+    assert r.district_old == "Ngũ Hành Sơn"
+    assert r.ward_new == "Ngũ Hành Sơn"
+    assert r.bedrooms is None
+
+
+def test_land_in_a_residential_project(parsed: dict[str, ParsedListing]) -> None:
+    r = parsed["71384998"]
+    assert r.source_url.startswith("https://muaban.net/bat-dong-san/ban-dat-du-an-khu-dan-cu-")
+    assert r.property_type == "land"
+    assert r.price_vnd == 5_450_000_000
+    assert r.area_m2 == 145
+    assert r.ward_new == "Liên Chiểu"

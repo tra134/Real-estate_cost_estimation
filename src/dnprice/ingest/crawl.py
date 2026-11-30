@@ -31,7 +31,14 @@ class Fetcher(Protocol):
 class DetailSource(Protocol):
     name: str
 
-    def listing_page_url(self, page: int) -> str: ...
+    @property
+    def feeds(self) -> tuple[str, ...]:
+        """Independent listing feeds (e.g. Muaban categories); each is paged on its own."""
+        ...
+
+    def listing_page_url(self, page: int, feed: int = 0) -> str:
+        """URL of page `page` (1-based) of feed number `feed` (an index into `feeds`)."""
+        ...
 
     def parse_listing_page(self, html: str) -> dict[str, str]:
         """Return listing_key -> absolute detail URL; raise ParseError if there are none."""
@@ -88,22 +95,29 @@ def run_crawl(
     blocked = False
     error: str | None = None
 
+    # `max_pages` applies to each feed, so a source with 3 feeds asks for up to 3 x max_pages
+    # listing pages. A feed that fails is noted and the next one still runs.
     try:
-        for page in range(1, max_pages + 1):
-            html = client.get(source.listing_page_url(page))
+        for feed, feed_name in enumerate(source.feeds):
             try:
-                found = source.parse_listing_page(html)
-            except ParseError:
-                if page == 1:
+                for page in range(1, max_pages + 1):
+                    html = client.get(source.listing_page_url(page, feed))
+                    try:
+                        found = source.parse_listing_page(html)
+                    except ParseError:
+                        if page == 1:
+                            raise
+                        break  # An empty page after the first means the results have ended.
+                    pages += 1
+                    discovered += len(found)
+                    new += frontier.discover(source.name, found.items(), now)
+            except (FetchError, ParseError) as exc:
+                if isinstance(exc, BlockedError | RobotsDisallowedError):
                     raise
-                break  # An empty page after the first means the results have ended.
-            pages += 1
-            discovered += len(found)
-            new += frontier.discover(source.name, found.items(), now)
+                # Keep going: other feeds, and older rows that are still due.
+                error = error or f"listing page ({feed_name}): {_describe(exc)}"
     except (BlockedError, RobotsDisallowedError) as exc:
         return CrawlReport(source.name, pages, discovered, new, blocked=True, error=_describe(exc))
-    except (FetchError, ParseError) as exc:
-        error = f"listing page: {_describe(exc)}"  # Keep going: older rows may still be due.
 
     limit = _NO_LIMIT if max_fetch is None else max_fetch
     for row in frontier.due(source.name, now, limit):

@@ -79,11 +79,17 @@ def scrub_listing(listing: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+# Da Nang sale categories (checked 2026-11-30; rentals are other paths and are not crawled).
+# Houses and villas share one category; `ban-nha-dat-chung-cu` is national, so it is not used.
+CATEGORIES = ("ban-nha-da-nang", "ban-can-ho-chung-cu-da-nang", "ban-dat-da-nang")
+
+
 class MuabanSource:
     name = "muaban"
+    feeds = CATEGORIES
 
-    def listing_page_url(self, page: int) -> str:
-        base = f"{BASE_URL}/bat-dong-san/ban-nha-da-nang"
+    def listing_page_url(self, page: int, feed: int = 0) -> str:
+        base = f"{BASE_URL}/bat-dong-san/{self.feeds[feed]}"
         return base if page == 1 else f"{base}?page={page}"
 
     def parse_listing_page(self, html: str) -> dict[str, str]:

@@ -21,6 +21,7 @@ SILVER = Asset("silver://listings")
 # Crawl pages and detail fetches per run, same defaults as infra/daily/daily-crawl.sh.
 MAX_PAGES = "${DNPRICE_MAX_PAGES:-10}"
 MAX_FETCH = "${DNPRICE_MAX_FETCH:-200}"
+MUABAN_MAX_FETCH = "${DNPRICE_MUABAN_MAX_FETCH:-600}"  # three category feeds
 
 # Retries with exponential backoff (5 min, 10 min, ...), capped at 1 hour.
 RETRY_ARGS = {

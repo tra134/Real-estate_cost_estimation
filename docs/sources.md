@@ -63,6 +63,24 @@ Question: does the default listing order hide new listings behind boosted ones, 
 - **Decision:** no change to `listing_page_url` for either source. Neither default order is a boosted ranking, so a sort parameter would not surface more new listings. The low `new=` counts mostly reflect real supply plus daily refreshes of old listings. Detection of genuinely new listings already works because a refreshed listing keeps its ID
 - **Muaban category:** `ban-nha-da-nang` covers houses, alley houses, frontage houses and villas. A broader national category `ban-nha-dat-chung-cu` exists (houses, land, apartments), but no Da Nang-wide one was found on the page. Not switched. Apartments and land would need separate Da Nang category URLs and a check that `parse/muaban.py` maps them to property types
 
+## Decision 2026-11-30: Muaban crawls three Da Nang sale categories
+
+The daily crawl was finding only about 5 new listings a day, and Muaban was read from one category (`ban-nha-da-nang`, houses and villas). Checked with one page request each (robots.txt allows all three; it only blocks `/dashboard/` and `/8zr2/`), using the project User-Agent, 5 s apart:
+
+| Category path under `https://muaban.net/bat-dong-san/` | Content | Notes |
+|---|---|---|
+| `ban-nha-da-nang` | houses, villas | unchanged |
+| `ban-can-ho-chung-cu-da-nang` | apartments | new; page 1 is 20 sale listings, all `city_id` 15 (Da Nang) |
+| `ban-dat-da-nang` | land (`dat tho cu`, `dat du an khu dan cu`) | new; page 1 is 20 sale listings, all Da Nang |
+
+Not used: `ban-nha-dat-chung-cu` (national, not Da Nang) and all rental paths. `ban-biet-thu-villa-penthouse-da-nang` is a sub-list of villas already seen through the house category, so it is left out.
+
+Design: a source lists its `feeds` (Muaban: the three paths above, Mogi: one). `--max-pages` applies to each feed, so Muaban asks for up to 3 x `--max-pages` listing pages. A feed that fails is noted in the report and the others still run. A block or robots refusal in any feed ends the source. Frontier keys are still the Muaban listing id, so a listing seen in two feeds is stored once. Mogi's `mua-nha-dat` already covers every type, so it has a single feed.
+
+Request budget per day for Muaban: `daily-crawl.sh` passes `--max-pages 10` and `--max-fetch 600` for Muaban (`DNPRICE_MUABAN_MAX_FETCH`, 200 for Mogi), at 5 s per request: at most 30 listing pages plus 600 detail pages, about 630 requests, around 53 minutes. The request rate is unchanged; only the run is longer. The cap is higher because every listing still online is re-fetched once a day for its daily observation, and three categories show about 600 listings. The frontier fetches never-seen listings first (PR #40), so if the cap is ever reached, new listings are still fetched and only some re-observations are skipped.
+
+Parsing: two apartment and two land samples were saved as scrubbed fixtures (`tests/fixtures/muaban/71387163`, `71399684`, `71384127`, `71384998`). The existing parser already gives `apartment` and `land` with price, area, ward and frontage, so the parser version is unchanged. For apartments `street` falls back to the project name when the address has no `Đường` part.
+
 ## Still to do
 
 - [ ] Count new Da Nang listings per day on Mogi and Muaban for 7 days
