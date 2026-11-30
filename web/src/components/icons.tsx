@@ -52,6 +52,22 @@ export function ChevronDownIcon() {
   );
 }
 
+export function ChevronLeftIcon() {
+  return (
+    <svg {...base}>
+      <path d="M15 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon() {
+  return (
+    <svg {...base}>
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 export function BotIcon({ size = 24 }: { size?: number }) {
   return (
     <svg {...base} width={size} height={size}>

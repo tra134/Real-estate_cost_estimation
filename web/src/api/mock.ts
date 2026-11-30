@@ -4,9 +4,14 @@ import type {
   ChatListing,
   ChatResponse,
   Listing,
+  ListingDetail,
   ListingsQuery,
   ListingsResponse,
   Comparable,
+  MarketTrendQuery,
+  MarketTrendResponse,
+  OtherSource,
+  PricePoint,
   PredictRequest,
   PredictResponse,
   PriceFactor,
@@ -14,6 +19,7 @@ import type {
   TrendPoint,
   WardMarket,
 } from "./types";
+import { ApiError } from "./errors";
 
 // Synthetic base price per m² (million VND, houses) by ward.
 const WARD_BASE: Record<string, number> = {
@@ -203,8 +209,20 @@ function chatReply(question: string): ChatResponse {
 
 const STREETS = ["Nguyễn Văn Linh", "Điện Biên Phủ", "Võ Nguyên Giáp", "Ngô Quyền", "Lê Duẩn", "Nguyễn Hữu Thọ", "Trường Chinh", "Hồ Nghinh", "Phạm Văn Đồng", "Tôn Đức Thắng"];
 
-function makeListings(): Listing[] {
-  return Array.from({ length: 40 }, (_, i) => {
+// Small deterministic placeholder pictures (inline SVG), so the gallery can be exercised offline.
+function mockImage(i: number, n: number): string {
+  const hue = Math.floor(hash("img" + i + "-" + n) * 360);
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">' +
+    '<rect width="160" height="120" fill="hsl(' + hue + ',55%,82%)"/>' +
+    '<rect y="92" width="160" height="28" fill="hsl(' + ((hue + 40) % 360) + ',40%,62%)"/>' +
+    '<path d="M30 92V54l30-24 30 24v38z" fill="hsl(' + hue + ',45%,96%)" stroke="hsl(' + hue + ',50%,30%)" stroke-width="3"/>' +
+    '<rect x="54" y="64" width="14" height="28" fill="hsl(' + hue + ',50%,35%)"/>' +
+    '<text x="150" y="112" font-size="6" text-anchor="end" fill="#fff">ảnh mẫu ' + (n + 1) + '</text></svg>';
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function makeListing(i: number): Listing {
     const k = "ls" + i;
     const type = TYPES[Math.floor(hash(k + "t") * TYPES.length)];
     const ward = WARDS[Math.floor(hash(k + "w") * WARDS.length)];
@@ -230,10 +248,13 @@ function makeListings(): Listing[] {
       street,
       address: `Đường ${street}, ${ward}, Đà Nẵng`,
       first_seen_at: `2026-11-${String(Math.max(1, day)).padStart(2, "0")}T08:00:00`,
-      image_url: null,
-      image_urls: [],
+      image_url: i % 2 === 0 ? mockImage(i, 0) : null,
+      image_urls: i % 2 === 0 ? [0, 1, 2, 3].map((n) => mockImage(i, n)) : [],
     };
-  });
+}
+
+function makeListings(): Listing[] {
+  return Array.from({ length: 40 }, (_, i) => makeListing(i));
 }
 
 function listings(q: ListingsQuery): ListingsResponse {
@@ -251,7 +272,140 @@ function listings(q: ListingsQuery): ListingsResponse {
   return { total: rows.length, items: rows.slice(off, off + Math.min(q.limit ?? 12, 48)) };
 }
 
+// Ward -> how thin the data is (listings per period); thin wards show the "low data" state.
+const THIN_WARDS: Record<string, number> = { "Bà Nà": 1.2, "Hòa Vang": 2.5, "Hải Vân": 3 };
+
+function trendSeries(ward: string | null, type: PropertyType | null, interval: "week" | "day", periods: number) {
+  const step = interval === "week" ? 7 : 1;
+  const end = interval === "week" ? Date.UTC(2026, 10, 16) : Date.UTC(2026, 10, 30);
+  const base = ward ? (WARD_BASE[ward] ?? 40) : CITY_AVG;
+  const mult = type ? TYPE_MULT[type] : 1;
+  const thin = ward ? (THIN_WARDS[ward] ?? 0) : 0;
+  const key = (ward ?? "city") + (type ?? "all") + interval;
+  const drift = (hash(key + "drift") - 0.35) * (interval === "week" ? 0.012 : 0.002);
+  const perPeriod = interval === "week" ? 24 : 4;
+  return Array.from({ length: periods }, (_, i) => {
+    const date = new Date(end - (periods - 1 - i) * step * 86400000).toISOString().slice(0, 10);
+    const count = thin
+      ? Math.floor(hash(key + "n" + i) * thin * (interval === "week" ? 3 : 1))
+      : Math.round(perPeriod * (0.6 + hash(key + "n" + i) * 0.9) * (ward ? 0.5 + base / 160 : 6));
+    const noise = 1 + (hash(key + "v" + i) - 0.5) * (thin ? 0.08 : 0.03);
+    const median = count === 0 ? null : Math.round((base * mult * M * (1 + drift * i) * noise) / 1e5) * 1e5;
+    return {
+      period_start: date,
+      median_price_per_m2_vnd: median,
+      listing_count: count,
+      low_data: count < 5,
+      partial: i === periods - 1,
+      backlog: i === 0 && !thin,
+    };
+  });
+}
+
+function pctChange(a: number | null | undefined, b: number | null | undefined): number | null {
+  return a == null || b == null || a === 0 ? null : Math.round(((b - a) / a) * 1000) / 1000;
+}
+
+function marketTrend(q: MarketTrendQuery): MarketTrendResponse {
+  if (q.ward && !WARDS.includes(q.ward)) throw new ApiError(422, "Phường không hợp lệ.", null);
+  const ward = q.ward || null;
+  const type = q.property_type ?? null;
+  const points = trendSeries(ward, type, q.interval, q.periods);
+  const city_points = ward ? trendSeries(null, type, q.interval, q.periods) : points;
+  const withData = points.filter((p) => p.median_price_per_m2_vnd !== null);
+  const stable = withData.filter((p) => !p.partial && !p.backlog);
+  const last = stable[stable.length - 1];
+  const prev = stable[stable.length - 2];
+  const tracked = Math.round(points.reduce((s, p) => s + p.listing_count, 0) * 0.18);
+  const noChanges = ward !== null && ward in THIN_WARDS;
+  const up = noChanges ? 0 : Math.round(tracked * (0.3 + hash((ward ?? "c") + "up") * 0.2));
+  const down = noChanges ? 0 : Math.round(tracked * (0.15 + hash((ward ?? "c") + "dn") * 0.15));
+  const lowData = withData.length < Math.ceil(q.periods / 2) || (points.some((p) => p.low_data) && tracked < 6);
+  return {
+    ward,
+    property_type: type,
+    interval: q.interval,
+    points,
+    city_points,
+    change: {
+      first_to_last_pct: pctChange(stable[0]?.median_price_per_m2_vnd, last?.median_price_per_m2_vnd),
+      last_period_pct: pctChange(prev?.median_price_per_m2_vnd, last?.median_price_per_m2_vnd),
+      periods_with_data: stable.length,
+    },
+    price_changes: {
+      listings_tracked: tracked,
+      up,
+      down,
+      median_change_pct: tracked === 0 || noChanges ? null : Math.round((hash((ward ?? "c") + "med") * 0.08 - 0.03) * 1000) / 1000,
+    },
+    low_data: lowData,
+    note: lowData ? "Dữ liệu còn ít, xu hướng chỉ mang tính tham khảo." : null,
+  };
+}
+
+const MOCK_DIRECTIONS = ["Đông", "Tây", "Nam", "Bắc", "Đông Nam", "Tây Bắc", "Đông Bắc", "Tây Nam"];
+const MOCK_LEGAL = ["so_do", "so_hong", "so_chung"];
+const OLD_WARDS = ["Thạch Thang", "Hòa Thuận Đông", "Phước Ninh", "Mỹ An", "An Hải Bắc", "Thọ Quang"];
+
+function listingDetail(id: string): ListingDetail {
+  // Ids from the chat mock ("mau:1") and comparables ("mau-1") map onto the same 40 mock listings.
+  const found = makeListings().find((l) => l.listing_id === id);
+  const num = /^mau[:-](?:ls-)?(\d+)$/.exec(id);
+  const base = found ?? (num ? makeListing((Number(num[1]) - 1 + 40) % 40) : null);
+  if (!base) throw new ApiError(404, "Không tìm thấy tin rao.", null);
+  const k = "dt" + base.listing_id;
+  const isLand = base.property_type === "land";
+  const wardMedian = base.ward_new && base.property_type ? ppm2(base.ward_new, base.property_type) : null;
+  const vs = wardMedian && base.price_per_m2_vnd ? Math.round((base.price_per_m2_vnd / wardMedian - 1) * 1000) / 1000 : null;
+  const seen = Date.parse(base.first_seen_at);
+  const days = 3 + Math.floor(hash(k + "d") * 40);
+  const history: PricePoint[] = [{ date: base.first_seen_at.slice(0, 10), price_vnd: base.price_vnd }];
+  if (base.price_vnd && hash(k + "h") < 0.6) {
+    const steps = 1 + Math.floor(hash(k + "hs") * 2);
+    for (let s = 1; s <= steps; s++) {
+      const d = new Date(seen + s * 6 * 86400000).toISOString().slice(0, 10);
+      const f = 1 - s * (0.02 + hash(k + "hp" + s) * 0.03) * (hash(k + "hu") < 0.8 ? 1 : -1);
+      history.push({ date: d, price_vnd: Math.round((base.price_vnd * f) / 1e7) * 1e7 });
+    }
+  }
+  const other: OtherSource[] =
+    hash(k + "o") < 0.4
+      ? [
+          {
+            listing_id: `${base.source === "mogi" ? "muaban" : "mogi"}:${base.listing_id}`,
+            source: base.source === "mogi" ? "muaban" : "mogi",
+            source_url: base.source === "mogi" ? "https://muaban.net/" : "https://mogi.vn/",
+            price_vnd: base.price_vnd ? Math.round((base.price_vnd * 0.98) / 1e7) * 1e7 : null,
+          },
+        ]
+      : [];
+  return {
+    ...base,
+    bathrooms: isLand ? null : 1 + Math.floor(hash(k + "ba") * 4),
+    frontage_m: hash(k + "fm") < 0.15 ? null : 4 + Math.floor(hash(k + "fr") * 80) / 10,
+    road_width_m: hash(k + "rw") < 0.2 ? null : 3 + Math.floor(hash(k + "rd") * 12),
+    direction: hash(k + "di") < 0.25 ? null : MOCK_DIRECTIONS[Math.floor(hash(k + "dr") * MOCK_DIRECTIONS.length)],
+    legal_status: hash(k + "lg") < 0.15 ? null : MOCK_LEGAL[Math.floor(hash(k + "lgs") * MOCK_LEGAL.length)],
+    ward_old: hash(k + "wo") < 0.3 ? null : OLD_WARDS[Math.floor(hash(k + "wd") * OLD_WARDS.length)],
+    posted_at: hash(k + "pa") < 0.2 ? null : new Date(seen - 2 * 86400000).toISOString().slice(0, 10),
+    last_seen_at: "2026-11-29",
+    days_observed: days,
+    price_history: history,
+    ward_median_price_per_m2_vnd: wardMedian,
+    vs_ward_pct: vs,
+    other_sources: other,
+  };
+}
+
 export const mockApi: Api = {
+  async marketTrend(q) {
+    await wait();
+    return marketTrend(q);
+  },
+  async listing(id) {
+    await wait();
+    return listingDetail(id);
+  },
   async listings(q) {
     await wait();
     return listings(q);

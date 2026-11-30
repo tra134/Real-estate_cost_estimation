@@ -115,3 +115,67 @@ class ListingCard(BaseModel):
 class ListingsResponse(BaseModel):
     total: int
     items: list[ListingCard]
+
+
+class TrendPointV2(BaseModel):
+    period_start: str
+    median_price_per_m2_vnd: float | None
+    listing_count: int
+    low_data: bool
+    partial: bool
+    backlog: bool
+
+
+class TrendChange(BaseModel):
+    first_to_last_pct: float | None
+    last_period_pct: float | None
+    periods_with_data: int
+
+
+class PriceChanges(BaseModel):
+    listings_tracked: int
+    up: int
+    down: int
+    median_change_pct: float | None
+
+
+class MarketTrendResponse(BaseModel):
+    ward: str | None
+    property_type: ListingPropertyType | None
+    interval: Literal["week", "day"]
+    points: list[TrendPointV2]
+    city_points: list[TrendPointV2]
+    change: TrendChange
+    price_changes: PriceChanges
+    low_data: bool
+    note: str | None
+
+
+class PricePoint(BaseModel):
+    date: str
+    price_vnd: float | None
+
+
+class OtherSource(BaseModel):
+    listing_id: str
+    source: str
+    source_url: str | None
+    price_vnd: float | None
+
+
+class ListingDetail(ListingCard):
+    """A listing for the preview page. No description and no contact fields, by design."""
+
+    bathrooms: int | None
+    frontage_m: float | None
+    road_width_m: float | None
+    direction: str | None
+    legal_status: str | None
+    ward_old: str | None
+    posted_at: str | None
+    last_seen_at: str | None
+    days_observed: int | None
+    price_history: list[PricePoint]
+    ward_median_price_per_m2_vnd: float | None
+    vs_ward_pct: float | None
+    other_sources: list[OtherSource]

@@ -38,6 +38,17 @@ export function formatDate(iso: string): string {
 
 export const SOURCE_LABEL: Record<string, string> = { mogi: "Mogi", muaban: "Muaban" };
 
+/** Like formatPct but without a sign, for sentences ("cao hơn 12%"). */
+export function formatPctAbs(v: number): string {
+  return `${dec(Math.abs(v) * 100, 1)}%`;
+}
+
+/** "28/11" from an ISO date. */
+export function formatDayMonth(iso: string): string {
+  const [, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}`;
+}
+
 export function formatPct(v: number): string {
   const sign = v > 0 ? "+" : v < 0 ? "−" : "";
   return `${sign}${dec(Math.abs(v) * 100, 1)}%`;

@@ -52,6 +52,48 @@ One row per ward and type: listing count, median price/m², and the 28-day chang
 
 Weekly median price/m² and listing count per type, grouped by `first_seen_at`.
 
+### `GET /market/trend`
+
+Trend of the median asking price/m² for one ward and/or property type, for the market page chart. Not to be confused with `GET /market/trends` (all weeks, all types). Served from the Silver loaded at startup, under the default rate limit.
+
+| Query | Default | Meaning |
+|---|---|---|
+| `ward` | whole city | a known `ward_new`, matched ignoring case and accents; unknown gives `422` `"Không tìm thấy phường: ..."` |
+| `property_type` | any | `house`, `apartment`, `land`, `villa`, `shophouse` or `other` |
+| `interval` | `week` | `week` (periods start on Monday) or `day`; dates are UTC |
+| `periods` | 12 | 1 to 52 periods, ending at the newest `first_seen_at` in the data (not the wall clock) |
+
+Response:
+
+```json
+{"ward": "Hải Châu", "property_type": "house", "interval": "week",
+ "points": [{"period_start": "2026-11-09", "median_price_per_m2_vnd": 60000000.0, "listing_count": 6, "low_data": false, "partial": false, "backlog": false}],
+ "city_points": [],
+ "change": {"first_to_last_pct": 20.0, "last_period_pct": 10.0, "periods_with_data": 3},
+ "price_changes": {"listings_tracked": 3, "up": 1, "down": 1, "median_change_pct": -5.0},
+ "low_data": false, "note": "Kỳ gần nhất chưa kết thúc, không dùng để tính thay đổi. Đây là giá rao bán, không phải giá giao dịch."}
+```
+
+- `points`: listings (one per dedup cluster) grouped by `first_seen_at` period. The window always has `periods` entries; a period with no listings has a null median and `listing_count` 0. Listings without a price/m² or a date are not counted.
+- Each point has three flags. `low_data`: fewer than 5 listings (the median is still shown). `partial`: the window's last period, when the data does not reach its final day (a day period is always partial, since a crawl can stop mid-day). `backlog`: the period holding the earliest crawl date; the first bulk crawl has `first_seen_at` cut off on the left (plan §5.3), so those listings are not really new that week. Backlog points are still returned for drawing.
+- `change` uses only points that are none of low-data, partial or backlog. `first_to_last_pct` compares the first and last such point; `last_period_pct` the last against the previous one (not necessarily the neighbouring week). Both are null when fewer than 2 such points exist. `periods_with_data` counts them.
+- `city_points`: the same series for the whole city with the same `property_type` filter, for a comparison line.
+- `price_changes`: from `listing_versions`, over the listings in the filter whose first and latest version both have a price. `listings_tracked` counts them, `up`/`down` those whose asking price moved, `median_change_pct` is the median % move of the changed ones (null if none).
+- Top-level `low_data` is true when fewer than 3 points are usable for `change`. `note` is a short Vietnamese text naming each caveat that applies (few weeks of data, first-crawl backlog in the window, last period incomplete) followed by "asking prices, not transactions"; it is null when none applies.
+
+### `GET /listings/{listing_id}`
+
+One listing for the in-site preview. Ids contain `:` (for example `mogi:22755260`). Any listing in `listings_current` works, not only the dedup-cluster card. Unknown id: `404` `{"detail": "Không tìm thấy tin rao."}`. Default rate limit.
+
+Fields: every card field of `GET /listings`, plus `bathrooms, frontage_m, road_width_m, direction, legal_status, ward_old, posted_at, last_seen_at, days_observed` (any can be null), and:
+
+- `price_history`: `[{"date": "YYYY-MM-DD", "price_vnd": float|null}]` from `listing_versions`, oldest first. Consecutive versions with the same price (for example a text-only edit) collapse into one point. Empty when the listing has no versions.
+- `ward_median_price_per_m2_vnd`: median price/m² of the cards with the same ward and type; null when fewer than 3 cards or the listing has no ward.
+- `vs_ward_pct`: `(own price/m² - median) / median x 100`; null when either is missing.
+- `other_sources`: `[{"listing_id", "source", "source_url", "price_vnd"}]` for the other listings in the same dedup cluster.
+
+Never returned: description text, contact fields, seller information. Photo URLs (`image_url`, `image_urls`) are allowed.
+
 ### `GET /listings`
 
 Listing cards for the "Tin rao mới" grid. Served from the Silver loaded at startup and covered by the default rate limit.

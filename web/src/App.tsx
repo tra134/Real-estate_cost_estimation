@@ -3,6 +3,8 @@ import { usingMock } from "./api/client";
 import Header from "./components/Header";
 import type { Tab } from "./components/Header";
 import ChatWidget from "./components/ChatWidget";
+import { ListingPreviewProvider } from "./components/ListingPreview";
+import { getParam } from "./urlState";
 import PredictPage from "./pages/PredictPage";
 import MarketPage from "./pages/MarketPage";
 import ListingsPage from "./pages/ListingsPage";
@@ -10,11 +12,11 @@ import { useTheme } from "./theme";
 import "./App.css";
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("predict");
+  const [tab, setTab] = useState<Tab>(() => (getParam("trend_ward") !== null ? "market" : "predict"));
   const [theme, toggleTheme] = useTheme();
 
   return (
-    <>
+    <ListingPreviewProvider>
       <a className="skip-link" href="#main">
         Bỏ qua đến nội dung chính
       </a>
@@ -34,6 +36,6 @@ export default function App() {
         </p>
       </footer>
       <ChatWidget />
-    </>
+    </ListingPreviewProvider>
   );
 }
