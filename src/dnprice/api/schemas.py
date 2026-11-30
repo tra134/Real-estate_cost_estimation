@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 PropertyType = Literal["house", "apartment", "land", "villa", "shophouse"]
+ListingPropertyType = Literal["house", "apartment", "land", "villa", "shophouse", "other"]
 LegalStatus = Literal["so_do", "so_hong", "so_chung", "hdmb", "dang_cho_so", "other"]
 
 
@@ -88,3 +89,29 @@ class ChatResponse(BaseModel):
     listing_ids: list[str]
     listings: list[ChatListing]
     notice: str | None
+
+
+class ListingCard(BaseModel):
+    """A public listing card. No description and no contact fields, by design."""
+
+    listing_id: str
+    source: str
+    source_url: str | None
+    title: str
+    property_type: ListingPropertyType
+    price_vnd: float | None
+    area_m2: float | None
+    price_per_m2_vnd: float | None
+    bedrooms: int | None
+    floors: int | None
+    ward_new: str | None
+    street: str | None
+    address: str
+    first_seen_at: str | None
+    image_url: str | None
+    image_urls: list[str]
+
+
+class ListingsResponse(BaseModel):
+    total: int
+    items: list[ListingCard]

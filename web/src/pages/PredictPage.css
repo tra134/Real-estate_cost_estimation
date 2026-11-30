@@ -1,6 +1,6 @@
 .predict {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: var(--gap);
   align-items: start;
 }
@@ -107,3 +107,26 @@
     grid-row: 2;
   }
 }
+
+.predict-form .submit { margin-top: 4px; min-height: 46px; }
+.predict-form .error { font-size: 0.85rem; }
+.predict-form .row > .field { min-width: 0; }
+
+.predict-result .hero {
+  background: linear-gradient(135deg, var(--primary-soft), var(--surface) 70%);
+}
+.hero-label { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.predict-result .price { color: var(--price); }
+.disclaimer {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  color: var(--text);
+  background: var(--price-soft);
+  border-radius: var(--radius);
+}
+.empty-result { display: grid; place-items: center; min-height: 160px; text-align: center; }
+.empty-result p { margin: 0; }
+
+.predict-listings { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--border); }
+.factor-track { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; }
+.factor-bar { border-radius: 999px; }

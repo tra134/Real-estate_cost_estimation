@@ -7,7 +7,9 @@ import type {
   PredictResponse,
   PropertyType,
 } from "../api/types";
-import { LEGAL_LABEL, TYPE_LABEL, formatPpm2, formatVnd } from "../format";
+import { friendlyError } from "../api/errors";
+import ListingsSection from "../components/ListingsSection";
+import { LEGAL_LABEL, TYPE_LABEL, formatDate, formatPpm2, formatVnd } from "../format";
 import "./PredictPage.css";
 
 interface FormState {
@@ -65,11 +67,6 @@ function optNum(s: string): number | undefined {
   return s.trim() === "" ? undefined : parseNum(s);
 }
 
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("vi-VN");
-}
-
 function formatSigned(v: number): string {
   return (v >= 0 ? "+" : "−") + formatVnd(Math.abs(v));
 }
@@ -90,7 +87,7 @@ export default function PredictPage() {
         if (alive) setWards(w);
       })
       .catch(() => {
-        if (alive) setError("Không tải được danh sách phường");
+        if (alive) setError("Không tải được danh sách phường. Hãy tải lại trang.");
       });
     return () => {
       alive = false;
@@ -124,7 +121,7 @@ export default function PredictPage() {
       setResult(await api.predict(req));
     } catch (e) {
       setResult(null);
-      setError(e instanceof Error ? e.message : "Không định giá được");
+      setError(friendlyError(e, "khu vực"));
     } finally {
       setLoading(false);
     }
@@ -155,6 +152,11 @@ export default function PredictPage() {
     : 1;
 
   return (
+    <>
+    <div className="page-intro">
+      <h1>Định giá nhà đất Đà Nẵng</h1>
+      <p className="muted">Nhập thông tin bất động sản để xem giá ước tính, khoảng giá và các tin tương tự.</p>
+    </div>
     <div className="predict">
       <form className="card predict-form" onSubmit={onSubmit} noValidate>
         <div className="field">
@@ -220,19 +222,26 @@ export default function PredictPage() {
             onChange={(e) => set("street", e.target.value)}
           />
         </div>
-        <button type="submit" disabled={loading}>
+        <button type="submit" className="submit" disabled={loading}>
           {loading ? "Đang định giá…" : "Định giá"}
         </button>
       </form>
 
       <div className="predict-result">
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        )}
         {!result && !error && (
-          <p className="muted">Nhập thông tin để xem giá ước tính.</p>
+          <div className="card empty-result">
+            <p className="muted">Nhập thông tin ở khung bên trái để xem giá ước tính.</p>
+          </div>
         )}
         {result && (
           <>
-            <section className="card">
+            <section className="card hero" aria-live="polite">
+              <p className="hero-label">Giá ước tính</p>
               <div className="price">{formatVnd(result.price_vnd)}</div>
               <div>
                 Khoảng {formatVnd(result.interval_low_vnd)} –{" "}
@@ -241,6 +250,9 @@ export default function PredictPage() {
               </div>
               <div>{formatPpm2(result.price_per_m2_vnd)}</div>
               <div className="muted small">Mô hình: {result.model_version}</div>
+              <p className="disclaimer small">
+                Đây là giá rao bán ước tính từ các tin đang đăng, không phải giá thẩm định hay giá giao dịch.
+              </p>
             </section>
 
             {result.factors.length > 0 && (
@@ -312,5 +324,9 @@ export default function PredictPage() {
         )}
       </div>
     </div>
+    <div className="predict-listings">
+      <ListingsSection headingId="predict-listings-h" />
+    </div>
+    </>
   );
 }

@@ -10,24 +10,44 @@ import re
 from typing import Any, Literal
 from urllib.parse import urljoin
 
+from dnprice.ingest.images import clean_image_urls
 from dnprice.ingest.pii import scrub_payload
 from dnprice.ingest.sources import ParseError
 
 BASE_URL = "https://muaban.net"
-PARSER_VERSION = "muaban-extract-v1"
+PARSER_VERSION = "muaban-extract-v2"
 
 _NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
 
 # Dropped on top of the shared contact denylist in pii.py. That list already catches
 # phone_*, contact_name and contact; these are fields it can miss but that identify the
 # seller (account id, names, avatars) or only bulk up the record (full image list; the
-# cover and image count stay).
+# cover and image count stay). The photo URLs are rebuilt separately by `photo_urls`, so the
+# raw `images` records (ids, source paths) never reach storage.
 EXTRA_DROPPED_KEYS = frozenset(
     {
         "user_id", "userid", "user_name", "full_name", "display_name", "seller_name",
         "contact_name", "contact_phone", "avatar", "avatar_url", "images",
     }
 )  # fmt: skip
+
+
+_PHOTO_HOSTS = (("cloud.muaban.net", "/images/"),)
+
+
+def photo_urls(listing: dict[str, Any]) -> list[str]:
+    """Listing photo URLs from `images[*].url` (or `covers` if absent), on Muaban's photo host.
+
+    Only the `url` strings are read, never the other fields of an image record, and the
+    seller's avatar lives under other keys that are dropped by `EXTRA_DROPPED_KEYS`.
+    """
+    images = listing.get("images")
+    urls: list[object] = []
+    if isinstance(images, list):
+        urls = [i.get("url") for i in images if isinstance(i, dict)]
+    if not urls and isinstance(listing.get("covers"), list):
+        urls = list(listing["covers"])
+    return clean_image_urls(urls, _PHOTO_HOSTS)
 
 
 # The site half-masks phone numbers in free text ("033266****"); the visible prefix still
@@ -106,5 +126,9 @@ class MuabanSource:
             raise ParseError("muaban: listing object not found in page data") from exc
         if not isinstance(listing, dict) or "id" not in listing:
             raise ParseError("muaban: listing object not found in page data")
-        payload = {"listing": scrub_listing(listing), "parser": PARSER_VERSION}
+        payload = {
+            "listing": scrub_listing(listing),
+            "image_urls": photo_urls(listing),
+            "parser": PARSER_VERSION,
+        }
         return "json", payload

@@ -82,7 +82,44 @@ export interface ChatResponse {
   notice: string | null;
 }
 
+export type ListingSort = "newest" | "price_asc" | "price_desc";
+
+export interface Listing {
+  listing_id: string;
+  source: string; // "mogi" | "muaban"
+  source_url: string;
+  title: string;
+  property_type: PropertyType | null;
+  price_vnd: number | null;
+  area_m2: number | null;
+  price_per_m2_vnd: number | null;
+  bedrooms: number | null;
+  floors: number | null;
+  ward_new: string | null;
+  street: string | null;
+  address: string | null;
+  first_seen_at: string; // ISO date or datetime
+  image_url: string | null;
+  image_urls: string[];
+}
+
+export interface ListingsQuery {
+  property_type?: PropertyType;
+  ward?: string;
+  min_price_vnd?: number;
+  max_price_vnd?: number;
+  sort?: ListingSort;
+  limit?: number; // default 12, max 48
+  offset?: number;
+}
+
+export interface ListingsResponse {
+  total: number;
+  items: Listing[];
+}
+
 export interface Api {
+  listings(q: ListingsQuery): Promise<ListingsResponse>;
   predict(req: PredictRequest): Promise<PredictResponse>;
   wards(): Promise<string[]>;
   marketWards(): Promise<WardMarket[]>;

@@ -7,7 +7,7 @@ would hide a broken parser. Only stdlib here, so parsing runs on the laptop with
 
 import re
 import unicodedata
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 PROPERTY_TYPES = ("house", "apartment", "land", "villa", "shophouse", "other")
@@ -44,6 +44,7 @@ class ParsedListing:
     direction: str | None = None
     legal_status: str | None = None  # one of LEGAL_STATUSES
     description: str | None = None
+    image_urls: list[str] = field(default_factory=list)  # hotlink URLs only, never files
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

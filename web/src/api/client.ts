@@ -1,5 +1,16 @@
 import { mockApi } from "./mock";
-import type { Api, ChatMessage, ChatResponse, PredictRequest, PredictResponse, TrendPoint, WardMarket } from "./types";
+import { ApiError } from "./errors";
+import type {
+  Api,
+  ChatMessage,
+  ChatResponse,
+  ListingsQuery,
+  ListingsResponse,
+  PredictRequest,
+  PredictResponse,
+  TrendPoint,
+  WardMarket,
+} from "./types";
 
 const baseUrl = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
@@ -7,8 +18,27 @@ export const usingMock: boolean = baseUrl === "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(baseUrl + path, init);
-  if (!res.ok) throw new Error(`Lỗi ${res.status} khi gọi ${path}`);
+  if (!res.ok) {
+    let detail: string | null = null;
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* body was not JSON */
+    }
+    const ra = Number(res.headers.get("Retry-After"));
+    throw new ApiError(res.status, detail, Number.isFinite(ra) && ra > 0 ? Math.ceil(ra) : null);
+  }
   return (await res.json()) as T;
+}
+
+function listingsQuery(q: ListingsQuery): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
 }
 
 const httpApi: Api = {
@@ -21,6 +51,7 @@ const httpApi: Api = {
   wards: () => request<string[]>("/wards"),
   marketWards: () => request<WardMarket[]>("/market/wards"),
   marketTrends: () => request<TrendPoint[]>("/market/trends"),
+  listings: (q: ListingsQuery) => request<ListingsResponse>("/listings" + listingsQuery(q)),
   chat: (messages: ChatMessage[]) =>
     request<ChatResponse>("/chat", {
       method: "POST",

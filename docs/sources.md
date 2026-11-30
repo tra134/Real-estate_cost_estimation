@@ -81,6 +81,17 @@ Request budget per day for Muaban: `daily-crawl.sh` passes `--max-pages 10` and 
 
 Parsing: two apartment and two land samples were saved as scrubbed fixtures (`tests/fixtures/muaban/71387163`, `71399684`, `71384127`, `71384998`). The existing parser already gives `apartment` and `land` with price, area, ward and frontage, so the parser version is unchanged. For apartments `street` falls back to the project name when the address has no `Đường` part.
 
+## Decision 2026-11-30: keep listing photo URLs only
+
+The owner decided that the crawler keeps the **URLs** of each listing's photos (at most 8, https, deduplicated), never the image files. They exist only so the **local** UI can show a photo hotlinked from the source, next to a link to the original listing. Nothing is downloaded, cached or republished. Review this decision, and the terms of both sites, before any public deploy (§3.2: the public demo does not republish photos).
+
+Where the URLs come from (checked on 2 Mogi pages and 1 Muaban page, honest client, robots.txt respected):
+
+- **Mogi:** the `<img>` tags inside the `#top-media` gallery block of the detail page (the first has `src`, the rest `data-src`), host `cloud.mogi.vn`, path `/images/`. The seller avatar, logos and badges sit outside that block and are never read.
+- **Muaban:** `images[*].url` in the page's `classified` object (host `cloud.muaban.net`, path `/images/`), falling back to `covers`. Only the `url` string is read; the rest of each image record is dropped as before, and avatar and user fields stay on the denylist.
+
+Safeguards: each source allows one photo host and path (`ingest/images.py`), query strings are cut so a URL cannot carry a token, and a test checks that avatars and seller images never survive. Parsers emit `image_urls` (empty list when none); Silver `listings_current` carries it. A change in photos is **not** a new listing version (versions track price, area, title and description only). Parser versions: `mogi-extract-v2`, `muaban-extract-v2`, `mogi-parse-v3`, `muaban-parse-v3`. Older Bronze records have no `image_urls`, so they parse to an empty list until re-crawled.
+
 ## Still to do
 
 - [ ] Count new Da Nang listings per day on Mogi and Muaban for 7 days

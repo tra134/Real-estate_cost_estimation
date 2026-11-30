@@ -47,6 +47,7 @@
 - Frontier fetches never-seen listings first (PR #40), so a daily fetch cap can't starve new listings
 - Muaban crawls three Da Nang sale categories (PR #41): houses/villas, apartments, land; sources have `feeds`, `--max-pages` per feed; Muaban fetch cap 600/day (`DNPRICE_MUABAN_MAX_FETCH`), ~630 requests at the same 5 s rate
 - Serving hardening: per-IP token-bucket rate limiting (`/chat` 10/min, others 120/min, `/healthz` exempt, 429 + `Retry-After`; `DNPRICE_RATE_LIMIT_CHAT`/`_DEFAULT`, 0 disables), a 1024-entry LRU `/predict` cache (`X-Cache`, cleared on Silver reload), `/predict` returns 422/404 instead of 500 for an unknown ward or no comparables, and k6 scripts in `tests/load/` (p95 `/predict` 28 ms at 20 VUs). Still open before a public deploy: auth and a trusted-proxy client-IP setting
+- Web redesign (2026-11-30): bright white theme with light/dark mode, sticky header, "Tin rao mới" listing grid from the new `GET /listings` (one card per cluster, filters, paging), floating "AI tư vấn, hỗ trợ" chat widget replacing the Hỏi đáp tab. The crawler now keeps listing photo URLs only (never files; at most 8 per listing, avatars excluded; parsers v3), shown hotlinked in the local UI with a link to the original; review before any public deploy (`docs/sources.md`)
 
 ### Do next, in order
 

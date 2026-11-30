@@ -80,7 +80,7 @@ def test_parse_listing_page_without_listings_raises() -> None:
 def test_extract_payload_on_real_fixture(path: Path) -> None:
     kind, payload = SOURCE.extract_payload(load(path))
     assert kind == "json"
-    assert payload["parser"] == "muaban-extract-v1"
+    assert payload["parser"] == "muaban-extract-v2"
     listing = payload["listing"]
     assert str(listing["id"]) == path.name.split(".")[0]
     assert listing["price"] > 0
@@ -89,7 +89,7 @@ def test_extract_payload_on_real_fixture(path: Path) -> None:
     keys = all_keys(listing)
     assert not {k for k in keys if is_contact_key(k)}
     assert not keys & EXTRA_DROPPED_KEYS
-    assert set(payload) == {"listing", "parser"}
+    assert set(payload) == {"listing", "image_urls", "parser"}
 
 
 def test_extract_payload_drops_seller_fields_and_masks_text() -> None:

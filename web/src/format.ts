@@ -31,6 +31,13 @@ export function formatPpm2(v: number): string {
   return `${dec(v / 1e6, 1)} tr/m²`;
 }
 
+export function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("vi-VN");
+}
+
+export const SOURCE_LABEL: Record<string, string> = { mogi: "Mogi", muaban: "Muaban" };
+
 export function formatPct(v: number): string {
   const sign = v > 0 ? "+" : v < 0 ? "−" : "";
   return `${sign}${dec(Math.abs(v) * 100, 1)}%`;
