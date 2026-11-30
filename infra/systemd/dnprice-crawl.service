@@ -7,4 +7,6 @@ After=network-online.target
 Type=oneshot
 Nice=10
 MemoryMax=2G
+# Optional: DNPRICE_HEARTBEAT_URL for the healthchecks.io ping (docs/later.md).
+EnvironmentFile=-%h/.config/dnprice/heartbeat.env
 ExecStart=%h/Desktop/Real-estate_cost_estimation/infra/daily/daily-crawl.sh

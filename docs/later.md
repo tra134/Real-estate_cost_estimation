@@ -15,10 +15,10 @@ A missed run happens at next boot (`Persistent=true`). Check with `systemctl --u
 
 The daily script logs `dn crawl-health` at the start of each run, so an earlier day that stopped half-way (`INCOMPLETE`) or never ran (`MISSED`) appears in the next log. Run it by hand any time: `uv run dn crawl-health` (exit 1 if the latest expected day failed; it also warns when fewer than 5 new listings arrived in 7 days, `--min-new-week` changes that).
 
-A laptop that sleeps or is off cannot report its own death, so the heartbeat is an outside service that expects a ping every day and tells you when it does not come. Not set up yet. To enable it later:
+A laptop that sleeps or is off cannot report its own death, so the heartbeat is an outside service that expects a ping every day and tells you when it does not come. The owner agreed to it on 2026-11-30; the account and check are created by the owner. To enable it:
 
 1. Create a free check on healthchecks.io (or any service with the same URL style), schedule "every 1 day", grace about 3 hours. Copy its ping URL
-2. Put the URL in an env file the unit reads, outside git: `~/.config/dnprice/heartbeat.env` containing `DNPRICE_HEARTBEAT_URL=https://hc-ping.com/<uuid>`. Add `EnvironmentFile=-%h/.config/dnprice/heartbeat.env` to `dnprice-crawl.service`, then run `systemctl --user daemon-reload`
+2. Put the URL in `~/.config/dnprice/heartbeat.env` (outside git; a commented template exists since 2026-11-30): `DNPRICE_HEARTBEAT_URL=https://hc-ping.com/<uuid>`. `dnprice-crawl.service` already reads that file (`EnvironmentFile=-...`, the `-` makes it optional), so no reload is needed
 3. The script pings the URL after each run, and `<url>/fail` when the run failed. A failed ping never fails the run. If `notify-send` is installed, a failure also shows a desktop notification
 
 Quick test without a crawl: `curl -m 10 <url>` and `curl -m 10 <url>/fail`.
