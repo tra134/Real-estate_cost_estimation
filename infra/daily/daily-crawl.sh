@@ -15,6 +15,9 @@ DS="$(date -u +%F)"
 PAGES="${DNPRICE_MAX_PAGES:-10}"
 # 5 s between requests, so 200 detail pages is about 17 minutes per source.
 FETCH="${DNPRICE_MAX_FETCH:-200}"
+# Muaban has three category feeds (about 600 listings online) and every listing still online
+# is re-fetched daily, so it gets a larger cap: 600 x 5 s is about 50 minutes.
+MUABAN_FETCH="${DNPRICE_MUABAN_MAX_FETCH:-600}"
 mkdir -p data/logs
 exec >>"data/logs/crawl-$DS.log" 2>&1
 echo "== $(date -Is) daily run ds=$DS"
@@ -37,7 +40,8 @@ alert() { # alert <status>: heartbeat ping and desktop notification, both best-e
 
 status=0
 for src in mogi muaban; do
-  "$DN" crawl --source "$src" --max-pages "$PAGES" --max-fetch "$FETCH" || { echo "crawl $src failed"; status=1; }
+  cap="$FETCH"; [ "$src" = muaban ] && cap="$MUABAN_FETCH"
+  "$DN" crawl --source "$src" --max-pages "$PAGES" --max-fetch "$cap" || { echo "crawl $src failed"; status=1; }
 done
 if ! "$DN" audit-pii --ds "$DS"; then
   echo "PII audit failed: Silver not built"

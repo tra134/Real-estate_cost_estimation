@@ -1,6 +1,6 @@
 """Builds one `ingest_<source>` DAG: crawl, then the PII audit that gates the Bronze asset."""
 
-from _common import MAX_FETCH, MAX_PAGES, PROJECT_DIR, RETRY_ARGS
+from _common import MAX_FETCH, MAX_PAGES, MUABAN_MAX_FETCH, PROJECT_DIR, RETRY_ARGS
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Asset
 from airflow.timetables.trigger import CronTriggerTimetable
@@ -17,11 +17,12 @@ def build_ingest_dag(source: str, asset: Asset) -> DAG:
         default_args=RETRY_ARGS,
         tags=["ingest", source],
     ) as dag:
+        fetch_cap = MUABAN_MAX_FETCH if source == "muaban" else MAX_FETCH
         crawl = BashOperator(
             task_id="crawl",
             bash_command=(
                 # No --ds: crawl labels Bronze with today's UTC date, like daily-crawl.sh.
-                f"dn crawl --source {source} --max-pages {MAX_PAGES} --max-fetch {MAX_FETCH}"
+                f"dn crawl --source {source} --max-pages {MAX_PAGES} --max-fetch {fetch_cap}"
             ),
             cwd=PROJECT_DIR,
         )
