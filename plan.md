@@ -43,7 +43,7 @@
 - Listing order check (PR #36): both sources already list newest first, so the low daily `new=` count (~5/day on 22–29/11) is real supply, not a ranking problem (`docs/sources.md`)
 - Crawl run alerts (PR #37): `dn crawl-health` classifies recent days as ok/failed/incomplete/missed from logs and Bronze and warns on low volume; `daily-crawl.sh` logs it at start, always writes a done line, pings an optional `DNPRICE_HEARTBEAT_URL` and uses `notify-send` on failure. Found because the 2026-11-26 run stopped half-way unnoticed. Heartbeat not enabled (`docs/later.md`)
 - Live backtest (§7.2, PR #38): `dn score --ds` scores each day's first-seen listings with the ward × type median fitted only on earlier listings outside their cluster, as-of prices from `listing_versions`; `dn backtest-report` gives daily and rolling MdAPE/PPE10/PPE20. Real Silver 22–29/11: rolling MdAPE 28.4% on 120 listings (provisional). Not yet in the daily script
-- Phase-2 skeleton as code (PR #39): `docker-compose.yml` (PostGIS, MLflow 3.4.0, Airflow 3.0.6 LocalExecutor), thin DAGs (`ingest_mogi`, `ingest_muaban`, asset-triggered `silver_daily`, `gold_daily` placeholder), `Makefile`, `docs/runbook.md`, static DAG test. Not started (owner: not yet, 2026-11-30); the systemd timer stays the scheduler
+- Phase-2 skeleton as code (PR #39): `docker-compose.yml` (PostGIS, MLflow 3.4.0, Airflow 3.0.6 LocalExecutor), thin DAGs (`ingest_mogi`, `ingest_muaban`, asset-triggered `silver_daily`, `gold_daily` placeholder), `Makefile`, `docs/runbook.md`, static DAG test. First started 2026-11-30 at the owner's go-ahead: all services healthy, the four DAGs parse (paused), ~2.2 GB RAM; three first-start fixes are in `docs/runbook.md`. No DAG triggered yet; the systemd timer stays the scheduler
 - Frontier fetches never-seen listings first (PR #40), so a daily fetch cap can't starve new listings
 - Muaban crawls three Da Nang sale categories (PR #41): houses/villas, apartments, land; sources have `feeds`, `--max-pages` per feed; Muaban fetch cap 600/day (`DNPRICE_MUABAN_MAX_FETCH`), ~630 requests at the same 5 s rate
 
@@ -54,7 +54,7 @@
 3. When Colab has resources: re-export Gold (now with clusters, road width, floors, more types), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
 4. Try the advisor's LLM mode with a key, checked against the golden questions; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
 5. In Colab, cut Da Nang from the Vietnam OSM extract (~317 MB) with `osmium` to `.osm.gz`, run `dn build-street-table`, then `dn geo-match` to measure how many Silver streets match; install `h3`; add the scope-polygon audit once ward polygons exist
-6. When the owner agrees: start the compose stack (~5 GB of images), verify the Airflow 3 DAGs import and run, then switch scheduling from the systemd timer to Airflow (`docs/runbook.md`)
+6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`): the stack runs and the DAGs parse, but no DAG has run a task yet. Enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)
 7. Let the daily crawl run so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.

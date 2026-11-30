@@ -24,6 +24,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?set it in .env}@postgres:5432/airflow
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     MLFLOW_TRACKING_URI: http://mlflow:5000
+    # src/ for `dn`, dags/ so the DAG files can import their shared _common/_ingest helpers.
+    PYTHONPATH: /opt/dnprice/src:/opt/dnprice/dags
     TZ: UTC
   volumes:
     # `dn` reads and writes relative paths such as data/bronze, so DAG tasks run in /opt/dnprice.
@@ -82,8 +84,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    entrypoint: /bin/bash
-    command: ["-c", "airflow db migrate"]
+    # Keep the image's entrypoint: it registers the arbitrary AIRFLOW_UID as a user before
+    # running `airflow db migrate` (bypassing it fails with "uid not found").
+    command: ["db", "migrate"]
     mem_limit: 1g
     restart: "no"
 

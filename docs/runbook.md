@@ -21,6 +21,16 @@ Estimated disk use (approximate, unverified; check with `docker system df` after
 
 Memory limits (set in the compose file): Postgres 1 GB, MLflow 1 GB, api-server 2 GB, scheduler 1.5 GB, dag-processor 1 GB, one-off init 1 GB. About 7 GB in the worst case, usually 3-4 GB in use. Close heavy apps while it runs, and train in Colab, not here.
 
+### First start (2026-11-30)
+
+Started once and checked: all five services healthy, the four DAGs parsed (paused), no import errors, about 2.2 GB RAM in use. Fixes found on the first start:
+
+- `airflow-init` must keep the image's entrypoint (`command: ["db", "migrate"]`): it registers the arbitrary `AIRFLOW_UID` as a user; bypassing it fails with `getpwuid(): uid not found`
+- MLflow 3.4 imports `FallbackAsyncAdaptedQueuePool`, which SQLAlchemy 2.1 removed, so the MLflow image pins `sqlalchemy<2.1`
+- Airflow's safe mode skips files without the words "airflow" and "dag", so each DAG file says both in its docstring; `dags/` is on `PYTHONPATH` for the shared helpers, and `dags/.airflowignore` keeps the helpers (`_*.py`) from being parsed as DAGs
+
+No DAG has been triggered yet: the systemd timer is still the scheduler (see the switch below).
+
 ### Start
 
 1. `cp .env.example .env`, then replace every `CHANGE_ME` (commands to generate the values are in the file). Set `AIRFLOW_UID` to the output of `id -u`.
