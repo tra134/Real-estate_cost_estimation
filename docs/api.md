@@ -14,6 +14,22 @@ Silver is loaded once at startup, one document per dedup cluster. Restart to pic
 
 CORS allows the Vite dev server (`http://localhost:5173`). Add more origins with `DNPRICE_CORS_ORIGINS` (comma-separated).
 
+## Rate limiting and caching
+
+In memory, per process, stdlib only (`src/dnprice/api/limits.py`).
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `DNPRICE_RATE_LIMIT_CHAT` | 10 | `/chat` requests per minute per client IP |
+| `DNPRICE_RATE_LIMIT_DEFAULT` | 120 | requests per minute per client IP for every other endpoint |
+| `DNPRICE_PREDICT_CACHE_SIZE` | 1024 | max cached `/predict` responses (LRU) |
+
+Setting any of them to `0` turns that feature off.
+
+- **Limiter:** a token bucket per client IP (the socket peer; `X-Forwarded-For` is not trusted because anyone can forge it, so behind a reverse proxy the proxy must do the limiting or this needs a trusted-proxy setting). The burst equals one minute of allowance. Over the limit the API answers `429` with a `Retry-After` header (seconds) and `{"detail": "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau N giây."}`. `/healthz` is exempt. Idle buckets are swept every minute and at most 10,000 clients are tracked.
+- **Cache:** `/predict` responses are keyed by the request body with the ward and street folded (case, accents, spacing) and field order ignored. Responses carry `X-Cache: hit` or `miss`. The cache belongs to the loaded Silver state, so loading Silver again (`reload_silver(app)`, or a restart) empties it. Errors are never cached.
+- **Load tests:** all k6 traffic comes from one IP, so run `tests/load/api_smoke.js` with `DNPRICE_RATE_LIMIT_DEFAULT=0 DNPRICE_RATE_LIMIT_CHAT=0 dn serve`. `tests/load/rate_limit.js` (about 15 s) needs the limits on and checks that 429s with `Retry-After` appear while `/healthz` stays 200. Both run with `k6 run -e BASE_URL=http://127.0.0.1:8000 <file>`.
+
 The web app uses the API when `web/.env` contains `VITE_API_URL=http://127.0.0.1:8000`.
 
 ## Endpoints
@@ -44,7 +60,9 @@ Request:
 {"property_type": "house", "ward_new": "Hải Châu", "area_m2": 80, "road_width_m": 5, "floors": 3, "legal_status": "so_hong"}
 ```
 
-Response (shape abridged): the estimate, an 80% range, the model name `baseline-ward-type-median-v1`, and 5 comparables.
+Response (shape abridged; header `X-Cache: hit|miss`): the estimate, an 80% range, the model name `baseline-ward-type-median-v1`, and 5 comparables.
+
+Errors (never cached): `422` with a Vietnamese `detail` for an invalid body or a ward not in Silver (`"Không tìm thấy phường: ..."`), and `404` (`"Chưa có tin rao so sánh để định giá."`) when Silver holds no listings to compare with.
 
 Caveat: this is not a trained model. It takes the median price/m² of comparables in the same ward and type, backing off to the whole city when there are fewer than 5. The 80% range is the 10th to 90th percentile. Small, documented heuristic adjustments apply for road width, floors and legal status. The 5 comparables are those closest in area. It will be replaced by the promoted model (`plan.md` §7.1, §8).
 
@@ -64,4 +82,4 @@ Silver is already scrubbed. The API serves no phone numbers or other contact dat
 
 ## Not for public use yet
 
-There is no authentication and no rate limiting. Add both (and `/predict` caching) before any public deploy (`plan.md` §8).
+There is no authentication. Per-IP rate limiting and `/predict` caching exist (above), but add authentication, and a trusted-proxy setting for the client IP, before any public deploy (`plan.md` §8).
