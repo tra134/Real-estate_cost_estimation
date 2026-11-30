@@ -54,6 +54,15 @@ How v1 stays within these limits: non-commercial use, low request rates, no cont
 
 Terms can change without notice, so re-check every source before any public release or if the project's purpose changes.
 
+## Listing order check (2026-11-30)
+
+Question: does the default listing order hide new listings behind boosted ones, so the daily crawl keeps seeing the same ones? Checked with about 6 requests per site, honest client name, `robots.txt` read first (neither site disallows query parameters or the listing paths; Mogi only blocks `gclid`/`wbraid` URLs).
+
+- **Mogi:** the sort dropdown is built by JavaScript (`/content/list.js`). Its options are `publish_desc` (labelled "Mặc định", sent as no parameter), `price_asc`, `price_desc`, `area_asc`, `area_desc`, passed as `?s=`. There is no separate newest-first option: the default already is posting date, newest first. Page 1 shows 8 listings dated "Hôm nay", then 25/11, 24/11, 24/11, 23/11, 22/11, 20/11, 20/11. The `?d=N` days filter returned "no results" for N=1 and 3, so it is not usable. `?sort=`, `?sp=` are ignored
+- **Muaban:** the filter data lists "Sắp xếp" (field `sort`): 0 default, 1 "Mới nhất", 2 and 3 by price. `?sort=1` returns the same 20 listings as the default, with only the order inside the midnight batch changed. Default page 1 is already ordered by `publish_at` descending: 6 listings published 05:01 to 15:52 today, then about 14 stamped 00:00 to 00:05 today. Those midnight stamps include old listing IDs (for example 70613131 against 7140xxxx for today's), so the site refreshes the posting time of existing listings daily
+- **Decision:** no change to `listing_page_url` for either source. Neither default order is a boosted ranking, so a sort parameter would not surface more new listings. The low `new=` counts mostly reflect real supply plus daily refreshes of old listings. Detection of genuinely new listings already works because a refreshed listing keeps its ID
+- **Muaban category:** `ban-nha-da-nang` covers houses, alley houses, frontage houses and villas. A broader national category `ban-nha-dat-chung-cu` exists (houses, land, apartments), but no Da Nang-wide one was found on the page. Not switched. Apartments and land would need separate Da Nang category URLs and a check that `parse/muaban.py` maps them to property types
+
 ## Still to do
 
 - [ ] Count new Da Nang listings per day on Mogi and Muaban for 7 days
