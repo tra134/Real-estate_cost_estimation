@@ -56,7 +56,25 @@ def _date(value: str | None) -> date | None:
 
 
 def _period_start(d: date, interval: str) -> date:
-    return d - timedelta(days=d.weekday()) if interval == "week" else d
+    if interval == "week":
+        return d - timedelta(days=d.weekday())
+    if interval == "month":
+        return d.replace(day=1)
+    return d
+
+
+def _shift_months(d: date, months: int) -> date:
+    """First day of the month `months` away from d's month (d is a month start)."""
+    total = d.year * 12 + d.month - 1 + months
+    return date(total // 12, total % 12 + 1, 1)
+
+
+def _period_end(start: date, interval: str) -> date:
+    if interval == "week":
+        return start + timedelta(days=6)
+    if interval == "month":
+        return _shift_months(start, 1) - timedelta(days=1)
+    return start
 
 
 def _series(
@@ -66,16 +84,19 @@ def _series(
     anchor: date,
     earliest: date | None,
 ) -> list[dict[str, Any]]:
-    step = timedelta(days=7 if interval == "week" else 1)
     last = _period_start(anchor, interval)
-    starts = [last - step * i for i in range(periods - 1, -1, -1)]
+    if interval == "month":
+        starts = [_shift_months(last, -i) for i in range(periods - 1, -1, -1)]
+    else:
+        step = timedelta(days=7 if interval == "week" else 1)
+        starts = [last - step * i for i in range(periods - 1, -1, -1)]
     buckets: dict[date, list[float]] = defaultdict(list)
     for d, ppm in dated:
         buckets[_period_start(d, interval)].append(ppm)
     # The window's last period is incomplete unless the data reaches its final day (a day
     # period is never complete: the crawl can stop mid-day). The period holding the earliest
     # crawl date is the first bulk crawl, where first_seen_at is cut off on the left.
-    last_day = last + (step - timedelta(days=1)) if interval == "week" else None
+    last_day = _period_end(last, interval) if interval != "day" else None
     partial_last = last_day is None or anchor < last_day
     backlog = _period_start(earliest, interval) if earliest else None
     points = []

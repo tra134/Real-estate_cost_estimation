@@ -43,6 +43,12 @@ export function formatPctAbs(v: number): string {
   return `${dec(Math.abs(v) * 100, 1)}%`;
 }
 
+/** "11/2026" from an ISO date (a month period start). */
+export function formatMonthYear(iso: string): string {
+  const [y, m] = iso.slice(0, 10).split("-");
+  return `${m}/${y}`;
+}
+
 /** "28/11" from an ISO date. */
 export function formatDayMonth(iso: string): string {
   const [, m, d] = iso.slice(0, 10).split("-");

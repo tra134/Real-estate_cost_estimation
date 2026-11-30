@@ -164,8 +164,8 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
         request: Request,
         ward: str | None = None,
         property_type: ListingPropertyType | None = None,
-        interval: Literal["week", "day"] = "week",
-        periods: int = Query(default=12, ge=1, le=52),
+        interval: Literal["day", "week", "month"] = "week",
+        periods: int = Query(default=12, ge=1, le=366),  # 366 days = one year of day points
     ) -> dict[str, Any]:
         s = get_state(request)
         canonical: str | None = None
