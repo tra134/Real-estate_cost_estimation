@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from dnprice.ingest.bronze import BronzeRecord
+from dnprice.ingest.images import stored_image_urls
 from dnprice.parse.common import (
     ParsedListing,
     ParseFailure,
@@ -26,7 +27,7 @@ from dnprice.parse.common import (
 )
 from dnprice.parse.text_features import extract_floors, extract_road_width_m
 
-PARSER_VERSION = "mogi-parse-v2"
+PARSER_VERSION = "mogi-parse-v3"
 
 _LD_TYPES = {"House": "house", "Apartment": "apartment", "Land": "land"}
 _ATTR = re.compile(
@@ -171,4 +172,5 @@ def parse_mogi(record: BronzeRecord) -> ParsedListing:
         floors=extract_floors(description, property_type, title=title),
         legal_status=normalize_legal(attrs.get("Pháp lý")),
         description=description,
+        image_urls=stored_image_urls(payload),
     )

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { PropertyType, TrendPoint, WardMarket } from "../api/types";
 import { TYPE_LABEL, formatPct, formatPpm2 } from "../format";
+import { friendlyError } from "../api/errors";
 import TrendChart from "../components/TrendChart";
 import "./MarketPage.css";
 
@@ -32,7 +33,7 @@ export default function MarketPage() {
         setTrends(t);
       })
       .catch((e: unknown) => {
-        if (alive) setError(e instanceof Error ? e.message : "Không tải được dữ liệu.");
+        if (alive) setError(friendlyError(e, "thị trường"));
       });
     return () => {
       alive = false;
@@ -66,7 +67,7 @@ export default function MarketPage() {
   function th(k: SortKey, label: string, num: boolean) {
     const active = k === sortKey;
     return (
-      <th className={num ? "num" : undefined} aria-sort={active ? (asc ? "ascending" : "descending") : "none"}>
+      <th scope="col" className={num ? "num" : undefined} aria-sort={active ? (asc ? "ascending" : "descending") : "none"}>
         <button type="button" className="sort-btn" onClick={() => sortBy(k)}>
           {label}
           {active ? (asc ? " ▲" : " ▼") : ""}
@@ -79,6 +80,10 @@ export default function MarketPage() {
 
   return (
     <div className="market">
+      <div className="page-intro">
+        <h1>Thị trường Đà Nẵng</h1>
+        <p className="muted">Giá trung vị theo phường và xu hướng theo tuần, tính từ giá rao bán.</p>
+      </div>
       <div className="seg" role="group" aria-label="Loại bất động sản">
         {types.map((t) => (
           <button key={t} type="button" aria-pressed={t === type} className={t === type ? "on" : undefined} onClick={() => setType(t)}>
@@ -87,7 +92,11 @@ export default function MarketPage() {
         ))}
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
       {!error && !wards && <p className="muted">Đang tải…</p>}
 
       {wards && (

@@ -2,11 +2,15 @@
 
 `extract_payload` keeps only what describes the property: the breadcrumb, the title/address/
 price block, the attribute table, the description and the schema.org offer. The seller box,
-gallery, navigation, related listings and scripts are dropped before anything is stored.
+navigation, related listings and scripts are dropped before anything is stored; the gallery
+is reduced to photo URLs.
 
 Seller and agent names are personal data that `scrub_html` cannot recognise, so they are
 read from the seller blocks and removed from every kept string. The extractor accepts both a
 full page and the fragment it produced earlier (which is what the test fixtures hold).
+
+The gallery's photo URLs (not the files) are kept as `image_urls`, taken from the top gallery
+block only and only from Mogi's photo host (`images.py`).
 """
 
 import html as html_lib
@@ -15,10 +19,11 @@ import re
 from collections.abc import Callable
 from typing import Any, Literal
 
+from dnprice.ingest.images import clean_image_urls
 from dnprice.ingest.pii import PHONE_MASK, scrub_html, scrub_payload
 from dnprice.ingest.sources import ParseError
 
-PARSER_VERSION = "mogi-extract-v1"
+PARSER_VERSION = "mogi-extract-v2"
 NAME_MASK = "[NAME]"
 
 _LISTING_LINK = re.compile(r'(https://mogi\.vn/[^"\s<>]*-id(\d+))(?=["\s<>?#]|$)')
@@ -38,6 +43,9 @@ _SOCIAL_BLOCK = re.compile(r"<!--Social and favorite-->.*?(?=<!--Thong tin chinh
 _REQUIRED = ("<h1", 'class="price"', "info-attrs")
 _AGENT_NAME = re.compile(r'class="agent-name"[^>]*>\s*(?:<a[^>]*>)?\s*([^<]+?)\s*<')
 _AGENT_ALT = re.compile(r'<div class="agent-info"[^>]*>\s*<img[^>]*\balt="([^"]*)"')
+_TOP_MEDIA = re.compile(r'id="top-media".*?(?=<div class="title">)', re.DOTALL)
+_PHOTO_SRC = re.compile(r'<img[^>]*?\b(?:data-src|src)="([^"]+)"')
+_PHOTO_HOSTS = (("cloud.mogi.vn", "/images/"),)
 _TAG_GAP = re.compile(r">\s+<")
 _SPACES = re.compile(r"[ \t]{2,}")
 _DISGUISED_PHONE = re.compile(r"(?<![\w.,])0[\d oO.\-]{8,14}[\dOo](?!\w)")
@@ -86,6 +94,7 @@ class MogiSource:
         payload = {
             "jsonld": _map_strings(scrub_payload(offers), clean),
             "html": clean(scrub_html(fragment)),
+            "image_urls": _photo_urls(html),
             "parser": PARSER_VERSION,
         }
         return "json", payload
@@ -97,7 +106,20 @@ def render_fixture(payload: dict[str, Any]) -> str:
         f'<script type="application/ld+json">{json.dumps(item, ensure_ascii=False)}</script>'
         for item in payload["jsonld"]
     )
-    return f"<html><body>{scripts}{payload['html']}</body></html>"
+    gallery = "".join(
+        f'<div class="media-item"><img src="{u}" alt="x" /></div>'
+        for u in payload.get("image_urls") or []
+    )
+    top = f'<div id="top-media" class="top-media">{gallery}</div>' if gallery else ""
+    return f"<html><body>{scripts}{top}{payload['html']}</body></html>"
+
+
+def _photo_urls(html: str) -> list[str]:
+    """Listing photos from the top gallery only (the seller avatar and logos sit elsewhere)."""
+    gallery = _TOP_MEDIA.search(html)
+    if gallery is None:
+        return []
+    return clean_image_urls(_PHOTO_SRC.findall(gallery.group(0)), _PHOTO_HOSTS)
 
 
 def _fragment(html: str) -> str:

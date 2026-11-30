@@ -7,11 +7,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from dnprice.api import listings as listing_cards
 from dnprice.api import market
 from dnprice.api.limits import (
     CACHE_SIZE_ENV,
@@ -28,6 +29,8 @@ from dnprice.api.limits import (
 from dnprice.api.schemas import (
     ChatRequest,
     ChatResponse,
+    ListingPropertyType,
+    ListingsResponse,
     PredictRequest,
     PredictResponse,
     TrendPoint,
@@ -52,6 +55,7 @@ class AppState:
     market: list[dict[str, Any]]
     trends: list[dict[str, Any]]
     wards: list[str]
+    cards: list[dict[str, Any]] = field(default_factory=list)
     predict_cache: LRUCache = field(default_factory=lambda: LRUCache(0))
     loaded_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
 
@@ -66,6 +70,7 @@ def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
         market=market.ward_market(docs),
         trends=market.trends(docs),
         wards=[w for w in retriever.wards() if market.is_real_ward(w)],
+        cards=listing_cards.build_cards(silver_root),
         # The cache lives on the state, so loading new Silver starts with an empty cache.
         predict_cache=LRUCache(
             env_int(CACHE_SIZE_ENV, DEFAULT_CACHE_SIZE) if cache_size is None else cache_size
@@ -145,6 +150,35 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
     @app.get("/market/trends", response_model=list[TrendPoint])
     def market_trends(request: Request) -> list[dict[str, Any]]:
         return get_state(request).trends
+
+    @app.get("/listings", response_model=ListingsResponse)
+    def listings(
+        request: Request,
+        property_type: ListingPropertyType | None = None,
+        ward: str | None = None,
+        min_price_vnd: float | None = Query(default=None, ge=0),
+        max_price_vnd: float | None = Query(default=None, ge=0),
+        sort: Literal["newest", "price_asc", "price_desc"] = "newest",
+        limit: int = Query(default=12, ge=1, le=48),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        s = get_state(request)
+        canonical: str | None = None
+        if ward is not None and ward.strip():
+            canonical = listing_cards.canonical_ward(s.wards, ward)
+            if canonical is None:
+                raise HTTPException(422, f"Không tìm thấy phường: {ward}")
+        total, items = listing_cards.query_cards(
+            s.cards,
+            property_type=property_type,
+            ward=canonical,
+            min_price_vnd=min_price_vnd,
+            max_price_vnd=max_price_vnd,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+        return {"total": total, "items": items}
 
     @app.post("/predict", response_model=PredictResponse)
     def predict(req: PredictRequest, request: Request, response: Response) -> dict[str, Any]:

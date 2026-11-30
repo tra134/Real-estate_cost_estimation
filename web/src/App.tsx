@@ -1,32 +1,39 @@
 import { useState } from "react";
 import { usingMock } from "./api/client";
+import Header from "./components/Header";
+import type { Tab } from "./components/Header";
+import ChatWidget from "./components/ChatWidget";
 import PredictPage from "./pages/PredictPage";
 import MarketPage from "./pages/MarketPage";
-import ChatPage from "./pages/ChatPage";
+import ListingsPage from "./pages/ListingsPage";
+import { useTheme } from "./theme";
 import "./App.css";
-
-type Tab = "predict" | "market" | "chat";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("predict");
+  const [theme, toggleTheme] = useTheme();
+
   return (
-    <div className="app">
-      <header>
-        <h1>Giá nhà đất Đà Nẵng</h1>
-        {usingMock && <p className="muted">Dữ liệu mẫu, chưa kết nối máy chủ.</p>}
-      </header>
-      <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "predict"} onClick={() => setTab("predict")}>
-          Định giá
-        </button>
-        <button role="tab" aria-selected={tab === "market"} onClick={() => setTab("market")}>
-          Thị trường
-        </button>
-        <button role="tab" aria-selected={tab === "chat"} onClick={() => setTab("chat")}>
-          Hỏi đáp
-        </button>
-      </div>
-      <main>{tab === "predict" ? <PredictPage /> : tab === "market" ? <MarketPage /> : <ChatPage />}</main>
-    </div>
+    <>
+      <a className="skip-link" href="#main">
+        Bỏ qua đến nội dung chính
+      </a>
+      <Header tab={tab} onTab={setTab} theme={theme} onToggleTheme={toggleTheme} />
+      {usingMock && (
+        <p className="mock-banner" role="status">
+          Đang dùng dữ liệu mẫu, chưa kết nối máy chủ.
+        </p>
+      )}
+      <main id="main" className="app" tabIndex={-1}>
+        {tab === "predict" ? <PredictPage /> : tab === "market" ? <MarketPage /> : <ListingsPage />}
+      </main>
+      <footer className="site-footer">
+        <p className="small muted">
+          Giá hiển thị là giá rao bán trên các trang tin (Mogi, Muaban), không phải giá thẩm định hay giá giao dịch thực tế.
+          Kết quả định giá chỉ mang tính tham khảo.
+        </p>
+      </footer>
+      <ChatWidget />
+    </>
   );
 }

@@ -1,0 +1,126 @@
+.chat-launcher {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 20px 10px 16px;
+  font-size: 0.95rem;
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+}
+.chat-launcher[hidden] { display: none; }
+
+.chat-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  height: min(620px, calc(100dvh - 40px));
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: chat-in 0.2s ease-out;
+}
+
+@keyframes chat-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  color: var(--primary-text);
+  background: var(--primary);
+}
+.chat-head h2 { margin: 0; font-size: 1rem; }
+.chat-head p { margin: 0; opacity: 0.92; }
+.chat-head-text { flex: 1; min-width: 0; }
+.chat-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); flex: none; }
+:root[data-theme="dark"] .chat-avatar { background: rgba(4, 16, 31, 0.18); }
+
+.chat-hbtn {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  color: var(--primary-text);
+  background: transparent;
+  border-color: currentColor;
+}
+.chat-hbtn.icon { display: inline-grid; place-items: center; width: 36px; padding: 0; }
+.chat-hbtn:hover:not(:disabled) { color: var(--primary-text); background: rgba(255, 255, 255, 0.2); border-color: currentColor; }
+.chat-head :focus-visible { outline-color: var(--primary-text); }
+.only-mobile { display: none; }
+.chat-hbtn span { display: inline-grid; }
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--bg-soft);
+}
+
+.chat-empty { display: flex; flex-direction: column; gap: 8px; }
+.suggest { min-height: 0; padding: 8px 12px; font-size: 0.875rem; font-weight: 500; text-align: left; border-radius: var(--radius); }
+
+.bubble { max-width: 92%; padding: 10px 12px; overflow-wrap: anywhere; border-radius: 14px; }
+.bubble.user { align-self: flex-end; color: var(--primary-text); background: var(--primary); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.bubble.assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.bubble .text { white-space: pre-wrap; }
+.bubble .note { margin: 8px 0 0; color: var(--muted); }
+
+.minis { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.mini {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+a.mini:hover { border-color: var(--primary); }
+.mini-price { font-weight: 750; color: var(--price); }
+.mini-title { font-size: 0.875rem; font-weight: 550; }
+.mini-meta { font-size: 0.8rem; }
+.mini-go { font-size: 0.8rem; color: var(--primary); }
+
+.chat-input { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 4px; border-top: 1px solid var(--border); }
+.chat-input textarea { flex: 1; min-width: 0; resize: none; }
+.chat-input .send { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.chat-foot { margin: 0; padding: 0 12px 8px; }
+
+@media (max-width: 600px) {
+  .chat-launcher { right: 12px; bottom: 12px; }
+  .chat-panel {
+    inset: 0;
+    width: auto;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    animation-name: chat-sheet;
+  }
+  .only-desktop { display: none; }
+  .only-mobile { display: inline-grid; }
+}
+
+@keyframes chat-sheet {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}

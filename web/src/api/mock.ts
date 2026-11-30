@@ -3,6 +3,9 @@ import type {
   Api,
   ChatListing,
   ChatResponse,
+  Listing,
+  ListingsQuery,
+  ListingsResponse,
   Comparable,
   PredictRequest,
   PredictResponse,
@@ -198,7 +201,61 @@ function chatReply(question: string): ChatResponse {
   };
 }
 
+const STREETS = ["Nguyễn Văn Linh", "Điện Biên Phủ", "Võ Nguyên Giáp", "Ngô Quyền", "Lê Duẩn", "Nguyễn Hữu Thọ", "Trường Chinh", "Hồ Nghinh", "Phạm Văn Đồng", "Tôn Đức Thắng"];
+
+function makeListings(): Listing[] {
+  return Array.from({ length: 40 }, (_, i) => {
+    const k = "ls" + i;
+    const type = TYPES[Math.floor(hash(k + "t") * TYPES.length)];
+    const ward = WARDS[Math.floor(hash(k + "w") * WARDS.length)];
+    const area = type === "apartment" ? 45 + Math.floor(hash(k + "a") * 70) : 50 + Math.floor(hash(k + "a") * 150);
+    const f = 0.85 + hash(k + "p") * 0.3;
+    const ppm = Math.round((ppm2(ward, type) * f) / 1e5) * 1e5;
+    const price = Math.round((ppm * area) / 1e7) * 1e7;
+    const street = STREETS[Math.floor(hash(k + "s") * STREETS.length)];
+    const source = i % 3 === 0 ? "muaban" : "mogi";
+    const day = 28 - Math.floor(i / 3);
+    return {
+      listing_id: `mau-ls-${i + 1}`,
+      source,
+      source_url: source === "mogi" ? "https://mogi.vn/" : "https://muaban.net/",
+      title: `${TYPE_NAME[type]} ${area} m² đường ${street}, ${ward} (mẫu)`,
+      property_type: type,
+      price_vnd: hash(k + "n") < 0.05 ? null : price,
+      area_m2: area,
+      price_per_m2_vnd: ppm,
+      bedrooms: type === "land" ? null : 1 + Math.floor(hash(k + "b") * 5),
+      floors: type === "house" || type === "villa" || type === "shophouse" ? 1 + Math.floor(hash(k + "f") * 4) : null,
+      ward_new: ward,
+      street,
+      address: `Đường ${street}, ${ward}, Đà Nẵng`,
+      first_seen_at: `2026-11-${String(Math.max(1, day)).padStart(2, "0")}T08:00:00`,
+      image_url: null,
+      image_urls: [],
+    };
+  });
+}
+
+function listings(q: ListingsQuery): ListingsResponse {
+  let rows = makeListings().filter(
+    (l) =>
+      (!q.property_type || l.property_type === q.property_type) &&
+      (!q.ward || l.ward_new === q.ward) &&
+      (q.min_price_vnd === undefined || (l.price_vnd !== null && l.price_vnd >= q.min_price_vnd)) &&
+      (q.max_price_vnd === undefined || (l.price_vnd !== null && l.price_vnd <= q.max_price_vnd)),
+  );
+  if (q.sort === "price_asc") rows = rows.sort((a, b) => (a.price_vnd ?? Infinity) - (b.price_vnd ?? Infinity));
+  else if (q.sort === "price_desc") rows = rows.sort((a, b) => (b.price_vnd ?? -1) - (a.price_vnd ?? -1));
+  else rows = rows.sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at));
+  const off = q.offset ?? 0;
+  return { total: rows.length, items: rows.slice(off, off + Math.min(q.limit ?? 12, 48)) };
+}
+
 export const mockApi: Api = {
+  async listings(q) {
+    await wait();
+    return listings(q);
+  },
   async chat(messages) {
     await wait();
     const last = messages[messages.length - 1];

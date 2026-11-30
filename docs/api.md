@@ -52,6 +52,25 @@ One row per ward and type: listing count, median price/m², and the 28-day chang
 
 Weekly median price/m² and listing count per type, grouped by `first_seen_at`.
 
+### `GET /listings`
+
+Listing cards for the "Tin rao mới" grid. Served from the Silver loaded at startup and covered by the default rate limit.
+
+| Query | Default | Meaning |
+|---|---|---|
+| `property_type` | any | `house`, `apartment`, `land`, `villa`, `shophouse` or `other` |
+| `ward` | any | a known `ward_new`, matched ignoring case and accents; unknown gives `422` `"Không tìm thấy phường: ..."` |
+| `min_price_vnd`, `max_price_vnd` | none | inclusive; a card with no price never matches a price filter |
+| `sort` | `newest` | `newest` (`first_seen_at` desc), `price_asc`, `price_desc`; cards with no date or price come last |
+| `limit` | 12 | 1 to 48 |
+| `offset` | 0 | cards to skip |
+
+Response: `{"total": n, "items": [...]}` where `total` counts all matches (for paging). Each item has `listing_id, source, source_url, title, property_type, price_vnd, area_m2, price_per_m2_vnd, bedrooms, floors, ward_new, street, address, first_seen_at, image_url, image_urls`. Numbers, `ward_new`, `street`, `source_url` and `first_seen_at` can be null. `address` is "street, ward, Đà Nẵng" with empty parts skipped. `image_urls` comes from the Silver row's `image_urls` (http/https only) and is `[]` when Silver has none; `image_url` is its first entry or null.
+
+- One card per dedup cluster: the member seen most recently. Its own `first_seen_at` is used.
+- No "active" filter: Silver has no active flag, and a listing missing from one crawl may be a crawl gap, so every listing in `listings_current` is eligible.
+- Never returned: description text and contact fields.
+
 ### `POST /predict`
 
 Request:

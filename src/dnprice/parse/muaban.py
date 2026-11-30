@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from dnprice.ingest.bronze import BronzeRecord
+from dnprice.ingest.images import stored_image_urls
 from dnprice.parse.common import (
     ParsedListing,
     ParseFailure,
@@ -27,7 +28,7 @@ from dnprice.parse.common import (
 )
 from dnprice.parse.text_features import extract_floors, extract_road_width_m
 
-PARSER_VERSION = "muaban-parse-v2"
+PARSER_VERSION = "muaban-parse-v3"
 
 _TAG = re.compile(r"<[^>]+>")
 _BREAK = re.compile(r"<\s*(br\s*/?|/p|/li)\s*>", re.IGNORECASE)
@@ -140,4 +141,5 @@ def parse_muaban(record: BronzeRecord) -> ParsedListing:
         direction=_first(params, "huong cua chinh", "huong nha", "huong"),
         legal_status=normalize_legal(_first(params, "giay to phap ly", "phap ly")),
         description=description,
+        image_urls=stored_image_urls(payload),
     )

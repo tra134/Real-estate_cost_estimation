@@ -1,6 +1,23 @@
-.app { max-width: 960px; margin: 0 auto; padding: 0 16px 32px; }
-.app header { padding: 16px 0 8px; }
-.app header p { font-size: 0.85rem; margin: 0; }
-.tabs { display: flex; gap: 8px; margin: 8px 0 var(--gap); }
-.tabs button { color: var(--text); background: transparent; border-color: var(--border); }
-.tabs button[aria-selected="true"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.app { max-width: 1120px; margin: 0 auto; padding: 24px 16px 40px; }
+.app:focus { outline: none; }
+
+.mock-banner {
+  margin: 0;
+  padding: 6px 16px;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.page-intro { margin-bottom: 20px; }
+.page-intro h1 { margin-bottom: 4px; }
+.page-intro p { margin: 0; }
+
+.site-footer {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 16px 96px;
+  border-top: 1px solid var(--border);
+}
+.site-footer p { margin: 0; }
