@@ -38,4 +38,4 @@ Restore: `rclone copy gdrive:dnprice/data data/ --transfers 8`. Tested on 2026-1
 
 ## Small fixes
 
-- [ ] `plan.md` points to `plan_v1.md`, which isn't on `main`. The original is on the `plan` branch on GitHub, so either update the reference or add the file
+- [x] `plan.md` points to `plan_v1.md`: added to `main` on 2026-11-30
