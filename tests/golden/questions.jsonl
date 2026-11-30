@@ -33,3 +33,12 @@
 {"id":"q33","kind":"out_of_scope","question":"Xin chào, bạn là ai?","expect":{}}
 {"id":"q34","kind":"unanswerable","question":"Thủ tục sang tên sổ đỏ gồm những gì?","expect":{}}
 {"id":"q35","kind":"ward","question":"nhà ở Bà Nà","expect":{"wards":["Bà Nà"],"property_type":"house"}}
+{"id":"q36","kind":"type","question":"giá nhà đất ở Hải Châu thế nào?","expect":{"wards":["Hải Châu"]}}
+{"id":"q37","kind":"unanswerable","question":"mua nhà cần giấy tờ gì?","expect":{}}
+{"id":"q38","kind":"unanswerable","question":"nhà đất","expect":{}}
+{"id":"q39","kind":"type","question":"căn nhà chung cư ở Sơn Trà","expect":{"wards":["Sơn Trà"],"property_type":"apartment"}}
+{"id":"q40","kind":"type","question":"nhà phố","expect":{"property_type":"house"}}
+{"id":"q41","kind":"type","question":"nhà hẻm ô tô gần chung cư ở Hải Châu","expect":{"wards":["Hải Châu"],"property_type":"house"}}
+{"id":"q42","kind":"price","question":"mua nhà 2 phòng ngủ dưới 3 tỷ","expect":{"property_type":"house","min_bedrooms":2,"max_price_vnd":3000000000}}
+{"id":"q43","kind":"unanswerable","question":"nhà đầu tư nên mua gì?","expect":{}}
+{"id":"q44","kind":"type","question":"Mua nhà ở Hải Châu cần thủ tục gì?","expect":{"wards":["Hải Châu"]}}

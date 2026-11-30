@@ -22,12 +22,32 @@ _WORD_NUMBERS = {
     "mot": 1, "hai": 2, "ba": 3, "bon": 4, "nam": 5, "sau": 6, "bay": 7, "tam": 8,
 }  # fmt: skip
 
+# Property type from the wording. "nhà" alone is ambiguous in Vietnamese, so house has two rules:
+#  - _HOUSE_STRONG: a house-specific qualifier ("nhà phố", "nhà hẻm", "nhà 3 tầng"); always a
+#    house.
+#  - bare "nhà": a house only when the question is also a search (a ward or a number filter was
+#    found). "Mua nhà cần giấy tờ gì?" is a how-to question, so it sets no type.
+# "nhà đất" is the generic "real estate" and is blanked out before matching, so it sets neither
+# house nor land. Compounds such as "nhà đầu tư" or "nhà hàng" are not properties at all.
+_NUMWORD = "|".join(_WORD_NUMBERS)
+_HOUSE_STRONG = re.compile(
+    r"\bnha\s+(?:pho|rieng|mat\s+tien|mat\s+pho|hem|kiet|ngo|cap\s+\d|"
+    rf"(?:\d+|{_NUMWORD})\s*(?:tang|lau|me|phong\s+ngu|pn))\b"
+)
+_GENERIC = re.compile(r"\bnha\s+dat\b(?!\s+(?:nen|tho))")
+_BARE_HOUSE = re.compile(
+    r"\b(?:nha(?!\s+(?:dau\s+tu|hang|trang|tho|xe|may|thau|nuoc|cung\s+cap|moi\s+gioi"
+    r"|ve\s+sinh|bao|van\s+hoa|sach|ga|tro)\b)|house)\b"
+)
+_PROCEDURE = re.compile(
+    r"\b(?:giay\s+to|thu\s+tuc|phap\s+ly|sang\s+ten|cong\s+chung|thue|phi|vay|lai\s+suat)\b"
+)
 _TYPE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("villa", re.compile(r"\b(?:biet thu|villa)\b")),
+    ("house", _HOUSE_STRONG),
     ("apartment", re.compile(r"\b(?:can ho|chung cu|condotel|penthouse|officetel)\b")),
     ("shophouse", re.compile(r"\bshophouse\b")),
     ("land", re.compile(r"\b(?:dat nen|dat tho cu|lo dat|dat)\b")),
-    ("house", re.compile(r"\b(?:nha|house)\b")),
 )
 
 _NUM = r"(\d+(?:[.,]\d+)*)"
@@ -209,10 +229,13 @@ def _apply_rooms(folded: str, parsed: ParsedQuery) -> list[tuple[int, int]]:
 
 
 def _apply_type(folded: str, parsed: ParsedQuery) -> None:
+    folded = _GENERIC.sub(lambda m: " " * len(m.group()), folded)
     for property_type, pattern in _TYPE_RULES:
         if pattern.search(folded):
             parsed.property_type = property_type
             return
+    if _BARE_HOUSE.search(folded) and parsed.has_constraints() and not _PROCEDURE.search(folded):
+        parsed.property_type = "house"
 
 
 def _ward_pattern(ward: str) -> re.Pattern[str]:
@@ -282,8 +305,8 @@ def parse_query(text: str, wards: Iterable[str] = ()) -> ParsedQuery:
     spans = _apply_money(folded, parsed)
     spans += _apply_area(folded, parsed)
     spans += _apply_rooms(folded, parsed)
-    _apply_type(folded, parsed)
     _apply_wards(folded, wards, parsed)
+    _apply_type(folded, parsed)  # after wards: a bare "nhà" needs a search context
 
     # Free text for keyword search: the original wording minus the numbers already turned
     # into filters (a leftover "3 tỷ" would only add noise to BM25).
