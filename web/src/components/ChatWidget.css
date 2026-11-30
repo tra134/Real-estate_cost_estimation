@@ -87,15 +87,39 @@
 .minis { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .mini {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   padding: 10px 12px;
   color: var(--text);
-  text-decoration: none;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-a.mini:hover { border-color: var(--primary); }
+.mini:hover, .mini:focus-within { border-color: var(--primary); }
+.mini .mini-open, .mini .mini-open:hover:not(:disabled) {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.mini-src { font-size: 0.8rem; }
+.bubble .cite, .bubble .cite:hover:not(:disabled) {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+}
 .mini-price { font-weight: 750; color: var(--price); }
 .mini-title { font-size: 0.875rem; font-weight: 550; }
 .mini-meta { font-size: 0.8rem; }

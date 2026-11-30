@@ -1,0 +1,40 @@
+.trend-sec h2 { margin: 0 0 4px; font-size: 1rem; }
+.trend-sec > p { margin: 0 0 12px; }
+.trend-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; margin-bottom: 16px; }
+.trend-lbl { display: block; margin-bottom: 4px; font-size: 0.875rem; font-weight: 550; }
+.trend-controls .seg { flex-wrap: nowrap; }
+.trend-controls .seg button { min-height: 42px; }
+.trend-controls .seg button { flex: 1; }
+
+.trend-body { display: flex; flex-direction: column; gap: 16px; transition: opacity 0.15s; }
+.trend-body.stale { opacity: 0.55; }
+
+.trend-info {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--text);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+  border-left-width: 5px;
+  border-radius: var(--radius);
+}
+
+.tstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tstat { padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.tstat p { margin: 0; }
+.tstat-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.tstat-value { font-size: 1.5rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.tstat.up .tstat-value { color: var(--up); }
+.tstat.down .tstat-value { color: var(--down); }
+.tstat-sub { font-size: 0.8rem; }
+
+.trend-changes { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.trend-changes h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.trend-changes p { margin: 0; }
+.trend-changes .up { color: var(--up); }
+.trend-changes .down { color: var(--down); }
+
+@media (max-width: 480px) {
+  .tstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tstat-value { font-size: 1.25rem; }
+}

@@ -5,6 +5,7 @@ import { ApiError, friendlyError } from "../api/errors";
 import type { ChatListing, ChatMessage, ChatResponse } from "../api/types";
 import { TYPE_LABEL, formatVnd } from "../format";
 import type { PropertyType } from "../api/types";
+import { useListingPreview } from "./listingPreviewContext";
 import { BotIcon, ChevronDownIcon, CloseIcon, SendIcon } from "./icons";
 import "./ChatWidget.css";
 
@@ -15,45 +16,40 @@ interface Turn {
 
 const MAX_HISTORY = 20;
 
-function renderAnswer(text: string, listings: ChatListing[]): ReactNode[] {
-  const urls = new Map(listings.map((l) => [l.listing_id, l.source_url]));
+function renderAnswer(text: string, listings: ChatListing[], onOpen: (id: string) => void): ReactNode[] {
+  const known = new Set(listings.map((l) => l.listing_id));
   return text.split(/(\[[^\][]+\])/g).map((part, i) => {
     const m = /^\[([^\][]+)\]$/.exec(part);
-    const url = m ? urls.get(m[1]) : null;
-    if (m && url) {
+    if (m && known.has(m[1])) {
       return (
-        <a key={i} href={url} target="_blank" rel="noopener noreferrer">
+        <button key={i} type="button" className="cite" onClick={() => onOpen(m[1])} aria-haspopup="dialog">
           {part}
-        </a>
+        </button>
       );
     }
     return part;
   });
 }
 
-function MiniCard({ l }: { l: ChatListing }) {
+function MiniCard({ l, onOpen }: { l: ChatListing; onOpen: (id: string) => void }) {
   const type = l.property_type && l.property_type in TYPE_LABEL ? TYPE_LABEL[l.property_type as PropertyType] : null;
   const meta = [
     type,
     l.ward_new,
     l.area_m2 != null ? `${l.area_m2} m²` : null,
   ].filter(Boolean);
-  const body = (
-    <>
-      <span className="mini-price">{l.price_vnd != null ? formatVnd(l.price_vnd) : "Thỏa thuận"}</span>
-      <span className="mini-title">{l.title || l.listing_id}</span>
-      {meta.length > 0 && <span className="mini-meta muted">{meta.join(" · ")}</span>}
-    </>
-  );
   return (
-    <li>
-      {l.source_url ? (
-        <a className="mini" href={l.source_url} target="_blank" rel="noopener noreferrer">
-          {body}
-          <span className="mini-go">Xem tin ↗</span>
+    <li className="mini">
+      <button type="button" className="mini-open" onClick={() => onOpen(l.listing_id)} aria-haspopup="dialog">
+        <span className="mini-price">{l.price_vnd != null ? formatVnd(l.price_vnd) : "Thỏa thuận"}</span>
+        <span className="mini-title">{l.title || l.listing_id}</span>
+        {meta.length > 0 && <span className="mini-meta muted">{meta.join(" · ")}</span>}
+        <span className="mini-go">Xem chi tiết</span>
+      </button>
+      {l.source_url && l.source_url !== "#" && (
+        <a className="mini-src" href={l.source_url} target="_blank" rel="noopener noreferrer">
+          Xem tin gốc ↗
         </a>
-      ) : (
-        <div className="mini">{body}</div>
       )}
     </li>
   );
@@ -72,6 +68,7 @@ export default function ChatWidget() {
   const [error, setError] = useState<string | null>(null);
   const [waitUntil, setWaitUntil] = useState(0); // epoch ms, set after a 429
   const [now, setNow] = useState(() => Date.now());
+  const { open: openListing } = useListingPreview();
   const launcher = useRef<HTMLButtonElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -211,11 +208,11 @@ export default function ChatWidget() {
                 </div>
               ) : (
                 <div key={i} className="bubble assistant">
-                  <div className="text">{renderAnswer(t.message.content, t.response?.listings ?? [])}</div>
+                  <div className="text">{renderAnswer(t.message.content, t.response?.listings ?? [], openListing)}</div>
                   {t.response && cited(t.response).length > 0 && (
                     <ul className="minis">
                       {cited(t.response).map((l) => (
-                        <MiniCard key={l.listing_id} l={l} />
+                        <MiniCard key={l.listing_id} l={l} onOpen={openListing} />
                       ))}
                     </ul>
                   )}

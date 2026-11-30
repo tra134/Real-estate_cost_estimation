@@ -4,6 +4,7 @@ import type { PropertyType, TrendPoint, WardMarket } from "../api/types";
 import { TYPE_LABEL, formatPct, formatPpm2 } from "../format";
 import { friendlyError } from "../api/errors";
 import TrendChart from "../components/TrendChart";
+import TrendSection from "../components/TrendSection";
 import "./MarketPage.css";
 
 type SortKey = "ward" | "listings" | "price" | "change";
@@ -84,6 +85,8 @@ export default function MarketPage() {
         <h1>Thị trường Đà Nẵng</h1>
         <p className="muted">Giá trung vị theo phường và xu hướng theo tuần, tính từ giá rao bán.</p>
       </div>
+      <TrendSection />
+
       <div className="seg" role="group" aria-label="Loại bất động sản">
         {types.map((t) => (
           <button key={t} type="button" aria-pressed={t === type} className={t === type ? "on" : undefined} onClick={() => setType(t)}>

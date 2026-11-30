@@ -118,7 +118,77 @@ export interface ListingsResponse {
   items: Listing[];
 }
 
+export type TrendInterval = "week" | "day";
+
+export interface TrendPeriod {
+  period_start: string; // ISO date
+  median_price_per_m2_vnd: number | null;
+  listing_count: number;
+  low_data: boolean; // fewer than 5 listings in the period
+  partial: boolean; // current, still incomplete period (excluded from `change`)
+  backlog: boolean; // period of the first bulk crawl: first_seen is left-censored (excluded from `change`)
+}
+
+export interface MarketTrendQuery {
+  ward?: string; // empty / omitted = whole city
+  property_type?: PropertyType;
+  interval: TrendInterval;
+  periods: number;
+}
+
+// All *_pct fields are fractions (0.042 = +4.2%), like WardMarket.change_28d.
+export interface MarketTrendResponse {
+  ward: string | null;
+  property_type: PropertyType | null;
+  interval: TrendInterval;
+  points: TrendPeriod[];
+  city_points: TrendPeriod[];
+  change: {
+    first_to_last_pct: number | null;
+    last_period_pct: number | null;
+    periods_with_data: number;
+  };
+  price_changes: {
+    listings_tracked: number;
+    up: number;
+    down: number;
+    median_change_pct: number | null;
+  };
+  low_data: boolean;
+  note: string | null;
+}
+
+export interface PricePoint {
+  date: string;
+  price_vnd: number | null;
+}
+
+export interface OtherSource {
+  listing_id: string;
+  source: string;
+  source_url: string;
+  price_vnd: number | null;
+}
+
+export interface ListingDetail extends Listing {
+  bathrooms: number | null;
+  frontage_m: number | null;
+  road_width_m: number | null;
+  direction: string | null;
+  legal_status: string | null;
+  ward_old: string | null;
+  posted_at: string | null;
+  last_seen_at: string | null;
+  days_observed: number | null;
+  price_history: PricePoint[];
+  ward_median_price_per_m2_vnd: number | null;
+  vs_ward_pct: number | null; // fraction: 0.12 = 12% above the ward median
+  other_sources: OtherSource[];
+}
+
 export interface Api {
+  marketTrend(q: MarketTrendQuery): Promise<MarketTrendResponse>;
+  listing(id: string): Promise<ListingDetail>;
   listings(q: ListingsQuery): Promise<ListingsResponse>;
   predict(req: PredictRequest): Promise<PredictResponse>;
   wards(): Promise<string[]>;

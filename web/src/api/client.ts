@@ -4,8 +4,11 @@ import type {
   Api,
   ChatMessage,
   ChatResponse,
+  ListingDetail,
   ListingsQuery,
   ListingsResponse,
+  MarketTrendQuery,
+  MarketTrendResponse,
   PredictRequest,
   PredictResponse,
   TrendPoint,
@@ -41,6 +44,10 @@ function listingsQuery(q: ListingsQuery): string {
   return s ? `?${s}` : "";
 }
 
+// The API sends the `*_pct` fields of /market/trend and /listings/{id} as percent numbers
+// (55.9 = +55,9 %); the UI formatters take fractions (0.559), like `change_28d`.
+const fromPercent = (v: number | null): number | null => (v === null ? null : v / 100);
+
 const httpApi: Api = {
   predict: (req: PredictRequest) =>
     request<PredictResponse>("/predict", {
@@ -51,6 +58,30 @@ const httpApi: Api = {
   wards: () => request<string[]>("/wards"),
   marketWards: () => request<WardMarket[]>("/market/wards"),
   marketTrends: () => request<TrendPoint[]>("/market/trends"),
+  marketTrend: (q: MarketTrendQuery) => {
+    const p = new URLSearchParams();
+    if (q.ward) p.set("ward", q.ward);
+    if (q.property_type) p.set("property_type", q.property_type);
+    p.set("interval", q.interval);
+    p.set("periods", String(q.periods));
+    return request<MarketTrendResponse>(`/market/trend?${p.toString()}`).then((r) => ({
+      ...r,
+      change: {
+        ...r.change,
+        first_to_last_pct: fromPercent(r.change.first_to_last_pct),
+        last_period_pct: fromPercent(r.change.last_period_pct),
+      },
+      price_changes: {
+        ...r.price_changes,
+        median_change_pct: fromPercent(r.price_changes.median_change_pct),
+      },
+    }));
+  },
+  listing: (id: string) =>
+    request<ListingDetail>(`/listings/${encodeURIComponent(id)}`).then((d) => ({
+      ...d,
+      vs_ward_pct: fromPercent(d.vs_ward_pct),
+    })),
   listings: (q: ListingsQuery) => request<ListingsResponse>("/listings" + listingsQuery(q)),
   chat: (messages: ChatMessage[]) =>
     request<ChatResponse>("/chat", {

@@ -12,8 +12,9 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from dnprice.api import detail as listing_detail
 from dnprice.api import listings as listing_cards
-from dnprice.api import market
+from dnprice.api import market, trend
 from dnprice.api.limits import (
     CACHE_SIZE_ENV,
     DEFAULT_CACHE_SIZE,
@@ -29,8 +30,10 @@ from dnprice.api.limits import (
 from dnprice.api.schemas import (
     ChatRequest,
     ChatResponse,
+    ListingDetail,
     ListingPropertyType,
     ListingsResponse,
+    MarketTrendResponse,
     PredictRequest,
     PredictResponse,
     TrendPoint,
@@ -56,12 +59,15 @@ class AppState:
     trends: list[dict[str, Any]]
     wards: list[str]
     cards: list[dict[str, Any]] = field(default_factory=list)
+    details: dict[str, dict[str, Any]] = field(default_factory=dict)
+    price_moves: dict[str, float] = field(default_factory=dict)
     predict_cache: LRUCache = field(default_factory=lambda: LRUCache(0))
     loaded_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
 
 
 def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
     docs = build_documents(silver_root)
+    cards = listing_cards.build_cards(silver_root)
     retriever = Retriever(docs)
     return AppState(
         silver_root=silver_root,
@@ -70,7 +76,9 @@ def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
         market=market.ward_market(docs),
         trends=market.trends(docs),
         wards=[w for w in retriever.wards() if market.is_real_ward(w)],
-        cards=listing_cards.build_cards(silver_root),
+        cards=cards,
+        details=listing_detail.build_details(silver_root, cards),
+        price_moves=trend.price_moves(silver_root),
         # The cache lives on the state, so loading new Silver starts with an empty cache.
         predict_cache=LRUCache(
             env_int(CACHE_SIZE_ENV, DEFAULT_CACHE_SIZE) if cache_size is None else cache_size
@@ -151,6 +159,29 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
     def market_trends(request: Request) -> list[dict[str, Any]]:
         return get_state(request).trends
 
+    @app.get("/market/trend", response_model=MarketTrendResponse)
+    def market_trend(
+        request: Request,
+        ward: str | None = None,
+        property_type: ListingPropertyType | None = None,
+        interval: Literal["week", "day"] = "week",
+        periods: int = Query(default=12, ge=1, le=52),
+    ) -> dict[str, Any]:
+        s = get_state(request)
+        canonical: str | None = None
+        if ward is not None and ward.strip():
+            canonical = listing_cards.canonical_ward(s.wards, ward)
+            if canonical is None:
+                raise HTTPException(422, f"Không tìm thấy phường: {ward}")
+        return trend.market_trend(
+            s.cards,
+            s.price_moves,
+            ward=canonical,
+            property_type=property_type,
+            interval=interval,
+            periods=periods,
+        )
+
     @app.get("/listings", response_model=ListingsResponse)
     def listings(
         request: Request,
@@ -179,6 +210,13 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
             offset=offset,
         )
         return {"total": total, "items": items}
+
+    @app.get("/listings/{listing_id}", response_model=ListingDetail)
+    def listing_detail_route(listing_id: str, request: Request) -> dict[str, Any]:
+        found = get_state(request).details.get(listing_id)
+        if found is None:
+            raise HTTPException(404, "Không tìm thấy tin rao.")
+        return found
 
     @app.post("/predict", response_model=PredictResponse)
     def predict(req: PredictRequest, request: Request, response: Response) -> dict[str, Any]:
