@@ -7,11 +7,13 @@ Flow (see `docs/rag.md`):
    result back. At most `max_iterations` rounds.
 2. Every `[listing_id]` in the final text is checked against the ids the tools actually returned
    in this call. Unknown ids are removed and reported in `dropped_citations`.
-3. With no Anthropic credentials (or no SDK installed) the same `answer()` falls back to a
+3. With no Gemini API key (or no SDK installed) the same `answer()` falls back to a
    rule-based parser and a templated answer (`mode="offline"`).
 
-The retriever is injected (`RetrieverLike`), so this module never imports the search code, and
-the Anthropic SDK is imported only when a request is made.
+The LLM is Google Gemini through the `google-genai` SDK (optional `rag` extra). The retriever is
+injected (`RetrieverLike`), so this module never imports the search code, and the SDK is
+imported only when a client is created. Requests are built from plain dicts, which the SDK
+accepts, so the tests need no SDK.
 """
 
 import importlib
@@ -27,9 +29,9 @@ from dnprice.rag.query_parse import ParsedQuery, fold_same_length, format_vnd, p
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "gemini-3.8-flash"
 MODEL_ENV = "DNPRICE_RAG_MODEL"
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
+THINKING_LEVEL = "LOW"  # keep chat cheap and quick; Gemini 3 models accept a thinking level
 
 MAX_ITERATIONS = 6
 MAX_TOKENS = 4096
@@ -62,6 +64,7 @@ SYSTEM_PROMPT = (
 
 _WARD_PROP = {"type": "array", "items": {"type": "string"}}
 
+# Tool specs (name, description, JSON Schema input). Sent to Gemini as FUNCTION_DECLARATIONS.
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "search_listings",
@@ -70,7 +73,6 @@ TOOLS: list[dict[str, Any]] = [
             "các bộ lọc là điều kiện cứng. Giá tính bằng đồng (VND), diện tích m². "
             "Trả về tối đa k tin, mỗi tin có listing_id."
         ),
-        "strict": True,
         "input_schema": {
             "type": "object",
             "properties": {
@@ -103,7 +105,6 @@ TOOLS: list[dict[str, Any]] = [
             "Thống kê giá rao (trung vị, phân vị, giá/m², số tin) theo phường và loại nhà. "
             "Bỏ trống một trường để lấy toàn thành phố."
         ),
-        "strict": True,
         "input_schema": {
             "type": "object",
             "properties": {
@@ -119,7 +120,6 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_listing",
         "description": "Lấy đầy đủ một tin theo listing_id đã gặp ở kết quả trước.",
-        "strict": True,
         "input_schema": {
             "type": "object",
             "properties": {"listing_id": {"type": "string"}},
@@ -130,10 +130,23 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "list_wards",
         "description": "Danh sách tên phường/xã hợp lệ để dùng làm bộ lọc.",
-        "strict": True,
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 ]
+
+# Gemini function declarations, built from the same tool specs (`parameters_json_schema` takes
+# plain JSON Schema).
+FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
+    {
+        "name": t["name"],
+        "description": t["description"],
+        "parameters_json_schema": t["input_schema"],
+    }
+    for t in TOOLS
+]
+
+# Finish reasons that mean the model would not (or may not) answer: never run its tool calls.
+_BLOCKED = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "MODEL_ARMOR"}
 
 REFUSAL_TEXT = (
     "Xin lỗi, tôi không thể trả lời câu hỏi này. Bạn có thể hỏi lại về ngân sách, khu vực "
@@ -204,15 +217,17 @@ def _dumps(value: Any) -> str:
 
 
 def _is_auth_failure(exc: BaseException) -> bool:
-    """True when the SDK could not authenticate: no credentials at all, or rejected ones."""
+    """True when Gemini rejected the API key (missing, invalid or not allowed)."""
     try:
-        import anthropic
+        from google.genai import errors
     except ImportError:
         return False
-    if isinstance(exc, anthropic.AuthenticationError):
+    if not isinstance(exc, errors.APIError):
+        return False
+    if exc.code in (401, 403):
         return True
-    # With no key and no profile the SDK raises a TypeError before sending anything.
-    return isinstance(exc, TypeError) and "authentication" in str(exc).lower()
+    # An invalid key comes back as 400 INVALID_ARGUMENT with "API key not valid".
+    return exc.code == 400 and "api key" in f"{exc.message or ''} {exc}".lower()
 
 
 def validate_citations(text: str, allowed: Mapping[str, Any]) -> tuple[str, list[str], list[str]]:
@@ -282,7 +297,7 @@ class Advisor:
             if not _is_auth_failure(exc):
                 raise
             self._client = None
-            self._offline_reason = "Chưa có thông tin đăng nhập Anthropic hợp lệ"
+            self._offline_reason = "Khóa API Gemini không hợp lệ"
             logger.warning("advisor falling back to offline mode: %s", type(exc).__name__)
             return self._answer_offline(convo, self._offline_reason)
 
@@ -292,38 +307,36 @@ class Advisor:
         if self._client is None and not self._client_tried:
             self._client_tried = True
             try:
-                import anthropic
+                from google import genai
 
-                # Credentials come from the environment: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN
-                # or an `ant auth login` profile. Nothing is hardcoded here.
-                self._client = anthropic.Anthropic()
+                # The key comes from the environment (GEMINI_API_KEY or GOOGLE_API_KEY).
+                # Nothing is hardcoded here. With no key, Client() raises ValueError.
+                self._client = genai.Client()
             except ImportError:
-                self._offline_reason = "Chưa cài thư viện anthropic (uv sync --extra rag)"
-            except Exception as exc:  # no credentials or a bad configuration
-                self._offline_reason = (
-                    f"Không khởi tạo được client Anthropic ({type(exc).__name__})"
-                )
+                self._offline_reason = "Chưa cài thư viện google-genai (uv sync --extra rag)"
+            except Exception as exc:  # no key or a bad configuration
+                self._offline_reason = f"Chưa có khóa API Gemini ({type(exc).__name__})"
         return self._client
 
-    def _request(self, client: Any, convo: list[Any]) -> Any:
-        # One breakpoint on the system block caches tools + system, which never change.
-        # Thinking is always on for this model, so `thinking` is omitted; effort keeps chat cheap.
-        # tool_choice stays at its default (auto): forcing a tool returns 400 on this model.
-        return client.beta.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            system=[
-                {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
-            ],
-            tools=TOOLS,
-            messages=convo,
-            output_config={"effort": "low"},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
+    def _config(self) -> dict[str, Any]:
+        config: dict[str, Any] = {
+            "system_instruction": SYSTEM_PROMPT,
+            "tools": [{"function_declarations": FUNCTION_DECLARATIONS}],
+            # We run the tools ourselves, so citations can be checked against what they returned.
+            "automatic_function_calling": {"disable": True},
+            "max_output_tokens": self.max_tokens,
+        }
+        if not self.model.startswith("gemini-2"):  # 2.x models take a budget, not a level
+            config["thinking_config"] = {"thinking_level": THINKING_LEVEL}
+        return config
+
+    def _request(self, client: Any, contents: list[Any]) -> Any:
+        return client.models.generate_content(
+            model=self.model, contents=list(contents), config=self._config()
         )
 
     def _answer_llm(self, client: Any, history: list[dict[str, Any]]) -> AdvisorAnswer:
-        convo: list[Any] = list(history)
+        contents: list[Any] = [_to_content(m) for m in history]
         seen: dict[str, dict[str, Any]] = {}
         usage: dict[str, int] = {}
         model_used = self.model
@@ -342,45 +355,60 @@ class Advisor:
             )
 
         for _ in range(self.max_iterations):
-            response = self._request(client, convo)
-            _add_usage(usage, getattr(response, "usage", None))
-            model_used = str(getattr(response, "model", None) or model_used)
-            stop = getattr(response, "stop_reason", None)
-            blocks = list(getattr(response, "content", None) or [])
+            response = self._request(client, contents)
+            _add_usage(usage, getattr(response, "usage_metadata", None))
+            model_used = str(getattr(response, "model_version", None) or model_used)
 
-            # Check the stop reason before reading content: a refusal or a cut-off can leave
-            # a half-written tool call, which must never be executed.
-            if stop == "refusal":
-                return finish(REFUSAL_TEXT, stop)
-            if stop == "max_tokens":
-                return finish(_text_of(blocks) + TRUNCATED_NOTE, stop)
+            feedback = getattr(response, "prompt_feedback", None)
+            if feedback is not None and getattr(feedback, "block_reason", None):
+                return finish(REFUSAL_TEXT, "refusal")
+            candidates = list(getattr(response, "candidates", None) or [])
+            if not candidates:
+                return finish(REFUSAL_TEXT, "refusal")
+            candidate = candidates[0]
+            stop = _enum_name(getattr(candidate, "finish_reason", None))
+            content = getattr(candidate, "content", None)
+            parts = list(getattr(content, "parts", None) or [])
 
-            tool_uses = [b for b in blocks if getattr(b, "type", None) == "tool_use"]
-            if stop == "tool_use" and tool_uses:
-                convo.append({"role": "assistant", "content": blocks})
-                results = [self._tool_result(b, seen) for b in tool_uses]
-                convo.append({"role": "user", "content": results})
+            # Check the finish reason before reading parts: a blocked or cut-off turn can hold
+            # a half-written function call, which must never be executed.
+            if stop in _BLOCKED:
+                return finish(REFUSAL_TEXT, "refusal")
+            if stop == "MAX_TOKENS":
+                return finish(_text_of(parts) + TRUNCATED_NOTE, "max_tokens")
+            if stop == "MALFORMED_FUNCTION_CALL":
+                continue  # ask again; counts toward max_iterations
+
+            calls = [p.function_call for p in parts if getattr(p, "function_call", None)]
+            if calls:
+                # Send the model's turn back unchanged: it carries thought signatures that
+                # Gemini needs to continue a function-calling turn.
+                contents.append(content)
+                contents.append(
+                    {"role": "user", "parts": [self._tool_result(c, seen) for c in calls]}
+                )
                 continue
-            if stop == "pause_turn":
-                convo.append({"role": "assistant", "content": blocks})
-                continue
-            return finish(_text_of(blocks), stop)
+            return finish(_text_of(parts), "end_turn")
 
         return finish(INCOMPLETE_TEXT, "max_iterations")
 
     # ------------------------------------------------------------------ tools
 
-    def _tool_result(self, block: Any, seen: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {"type": "tool_result", "tool_use_id": block.id}
+    def _tool_result(self, call: Any, seen: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """A `function_response` part. Payloads go as JSON text under "result" (or "error")."""
+        response: dict[str, Any]
         try:
-            payload = self._run_tool(str(block.name), dict(block.input or {}), seen)
-            result["content"] = _dumps(payload)
+            payload = self._run_tool(str(call.name), dict(call.args or {}), seen)
+            response = {"result": _dumps(payload)}
         except _ToolError as exc:
-            result.update(content=str(exc), is_error=True)
+            response = {"error": str(exc)}
         except Exception as exc:
-            logger.warning("tool %s failed: %s", block.name, exc)
-            result.update(content=f"Lỗi công cụ ({type(exc).__name__}).", is_error=True)
-        return result
+            logger.warning("tool %s failed: %s", call.name, exc)
+            response = {"error": f"Lỗi công cụ ({type(exc).__name__})."}
+        part: dict[str, Any] = {"name": str(call.name), "response": response}
+        if getattr(call, "id", None):
+            part["id"] = call.id
+        return {"function_response": part}
 
     def _run_tool(self, name: str, args: dict[str, Any], seen: dict[str, dict[str, Any]]) -> Any:
         if name == "search_listings":
@@ -453,7 +481,7 @@ class Advisor:
 
 
 class _ToolError(Exception):
-    """A problem the model can fix by calling again; sent back as an is_error result."""
+    """A problem the model can fix by calling again; sent back as an "error" response."""
 
 
 def _remember(row: Mapping[str, Any], seen: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -475,20 +503,37 @@ def _check_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any
     return convo
 
 
-def _text_of(blocks: Sequence[Any]) -> str:
-    return "".join(str(b.text) for b in blocks if getattr(b, "type", None) == "text").strip()
+def _to_content(message: Mapping[str, Any]) -> dict[str, Any]:
+    role = "model" if message["role"] == "assistant" else "user"
+    return {"role": role, "parts": [{"text": str(message["content"])}]}
+
+
+def _text_of(parts: Sequence[Any]) -> str:
+    # Thought summaries (part.thought) are reasoning, not the answer.
+    return "".join(
+        str(p.text) for p in parts if getattr(p, "text", None) and not getattr(p, "thought", False)
+    ).strip()
+
+
+def _enum_name(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(getattr(value, "name", value))
+
+
+_USAGE_FIELDS = {
+    "prompt_token_count": "input_tokens",
+    "candidates_token_count": "output_tokens",
+    "thoughts_token_count": "thinking_tokens",
+    "cached_content_token_count": "cache_read_input_tokens",
+}
 
 
 def _add_usage(total: dict[str, int], usage: Any) -> None:
     if usage is None:
         return
-    for key in (
-        "input_tokens",
-        "output_tokens",
-        "cache_creation_input_tokens",
-        "cache_read_input_tokens",
-    ):
-        total[key] = total.get(key, 0) + int(getattr(usage, key, 0) or 0)
+    for source, key in _USAGE_FIELDS.items():
+        total[key] = total.get(key, 0) + int(getattr(usage, source, 0) or 0)
 
 
 def _first(row: Mapping[str, Any], *names: str) -> Any:

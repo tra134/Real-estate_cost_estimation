@@ -16,7 +16,7 @@ dn = "dnprice.cli:main"
 # in offline mode. Install with `uv sync --extra rag`.
 [project.optional-dependencies]
 rag = [
-    "anthropic>=2.9.0",
+    "google-genai>=3.6.1",
 ]
 api = [
     "fastapi>=0.163.1",
@@ -74,8 +74,8 @@ ignore_missing_imports = true
 module = ["pandas.*", "sklearn.*", "pyarrow.*", "joblib.*"]
 ignore_missing_imports = true
 
-# `anthropic` is only in the optional `rag` extra and is imported lazily inside functions, so the
-# default CI env (no extras) must not fail on it.
+# `google-genai` is only in the optional `rag` extra and is imported lazily inside functions, so
+# the default CI env (no extras) must not fail on it.
 [[tool.mypy.overrides]]
-module = "anthropic.*"
+module = ["google.genai.*", "google.genai"]
 ignore_missing_imports = true

@@ -4,8 +4,9 @@ from typing import Any
 import pytest
 
 from dnprice.rag.advisor import (
-    FALLBACK_BETA,
-    TOOLS,
+    DEFAULT_MODEL,
+    FUNCTION_DECLARATIONS,
+    SYSTEM_PROMPT,
     Advisor,
     validate_citations,
 )
@@ -61,32 +62,54 @@ def make_filters(**kwargs: Any) -> dict[str, Any]:
 
 
 def text(t: str) -> Any:
-    return SimpleNamespace(type="text", text=t)
+    return SimpleNamespace(text=t, thought=False, function_call=None)
 
 
-def tool_use(id_: str, name: str, **args: Any) -> Any:
-    return SimpleNamespace(type="tool_use", id=id_, name=name, input=args)
+def thought(t: str) -> Any:
+    return SimpleNamespace(text=t, thought=True, function_call=None)
 
 
-def reply(content: list[Any], stop: str) -> Any:
+def call(id_: str, name: str, **args: Any) -> Any:
+    fc = SimpleNamespace(id=id_, name=name, args=args)
+    return SimpleNamespace(text=None, thought=False, function_call=fc)
+
+
+def reply(parts: list[Any], finish: str = "STOP", block: str | None = None) -> Any:
+    """A stand-in `GenerateContentResponse` (finish_reason given by its enum name)."""
     usage = SimpleNamespace(
-        input_tokens=10, output_tokens=5, cache_creation_input_tokens=0, cache_read_input_tokens=7
+        prompt_token_count=10,
+        candidates_token_count=5,
+        thoughts_token_count=3,
+        cached_content_token_count=7,
     )
-    return SimpleNamespace(content=content, stop_reason=stop, usage=usage, model="fake-model")
+    content = SimpleNamespace(role="model", parts=parts)
+    candidate = SimpleNamespace(content=content, finish_reason=SimpleNamespace(name=finish))
+    return SimpleNamespace(
+        candidates=[] if block else [candidate],
+        prompt_feedback=SimpleNamespace(block_reason=block) if block else None,
+        usage_metadata=usage,
+        model_version="fake-model",
+    )
 
 
 class FakeClient:
-    """Stands in for `anthropic.Anthropic`: only `beta.messages.create` is used."""
+    """Stands in for `google.genai.Client`: only `models.generate_content` is used."""
 
     def __init__(self, replies: list[Any]) -> None:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.models = SimpleNamespace(generate_content=self._generate)
 
-    def _create(self, **kwargs: Any) -> Any:
-        kwargs["messages"] = list(kwargs["messages"])  # snapshot: the advisor keeps appending
+    def _generate(self, **kwargs: Any) -> Any:
+        kwargs["contents"] = list(kwargs["contents"])  # snapshot: the advisor keeps appending
         self.calls.append(kwargs)
         return self.replies.pop(0)
+
+
+def responses(client: FakeClient, n: int) -> dict[str, dict[str, Any]]:
+    """Function responses sent in request `n`, keyed by call id."""
+    parts = client.calls[n]["contents"][-1]["parts"]
+    return {p["function_response"]["id"]: p["function_response"] for p in parts}
 
 
 def advisor(client: Any, retriever: FakeRetriever | None = None, **kw: Any) -> Advisor:
@@ -98,80 +121,98 @@ ASK = [{"role": "user", "content": "Tôi có 3 tỷ, muốn nhà gần biển S�
 
 def test_tool_loop_runs_tools_and_returns_cited_ids() -> None:
     retriever = FakeRetriever()
-    client = FakeClient(
+    first = reply(
         [
-            reply(
-                [
-                    text("Để tôi tìm."),
-                    tool_use(
-                        "t1",
-                        "search_listings",
-                        query="gần biển",
-                        wards=["son tra"],
-                        max_price_vnd=3e9,
-                        min_bedrooms=2,
-                    ),
-                ],
-                "tool_use",
-            ),
-            reply(
-                [text("Có 2 căn: [mogi:111] 2,9 tỷ và [muaban:222] 2,5 tỷ, giá rao.")], "end_turn"
+            text("Để tôi tìm."),
+            call(
+                "t1",
+                "search_listings",
+                query="gần biển",
+                wards=["son tra"],
+                max_price_vnd=3e9,
+                min_bedrooms=2,
             ),
         ]
     )
+    client = FakeClient(
+        [first, reply([text("Có 2 căn: [mogi:111] 2,9 tỷ và [muaban:222] 2,5 tỷ, giá rao.")])]
+    )
     out = advisor(client, retriever, model="m-test").answer(ASK)
 
-    assert out.mode == "llm"
+    assert out.mode == "llm" and out.stop_reason == "end_turn"
     assert out.listing_ids == ["mogi:111", "muaban:222"]
     assert [r["listing_id"] for r in out.listings] == out.listing_ids
     assert out.dropped_citations == []
     assert out.usage["input_tokens"] == 20 and out.usage["cache_read_input_tokens"] == 14
+    assert out.usage["thinking_tokens"] == 6
     assert out.model == "fake-model"
 
     query, filters, k = retriever.search_calls[0]
     assert query == "gần biển" and k == 6
     assert filters == {"wards": ("Sơn Trà",), "max_price_vnd": 3e9, "min_bedrooms": 2}
 
-    # second request carries the assistant tool_use turn and the matching tool_result
-    second = client.calls[1]["messages"]
-    assert second[-2]["role"] == "assistant" and second[-1]["role"] == "user"
-    result = second[-1]["content"][0]
-    assert result["type"] == "tool_result" and result["tool_use_id"] == "t1"
-    assert "mogi:111" in result["content"] and "is_error" not in result
-    assert "contact_phone" not in result["content"] and "0900000000" not in result["content"]
-    assert "x" * 700 not in result["content"]  # long descriptions are cut
+    # The second request carries the model's own turn unchanged (thought signatures live
+    # there), then the matching function response.
+    second = client.calls[1]["contents"]
+    assert second[0] == {"role": "user", "parts": [{"text": ASK[0]["content"]}]}
+    assert second[-2] is first.candidates[0].content
+    assert second[-1]["role"] == "user"
+    result = responses(client, 1)["t1"]
+    assert result["name"] == "search_listings" and "error" not in result["response"]
+    payload = result["response"]["result"]
+    assert "mogi:111" in payload
+    assert "contact_phone" not in payload and "0900000000" not in payload
+    assert "x" * 700 not in payload  # long descriptions are cut
 
 
-def test_request_shape_follows_the_model_rules() -> None:
-    client = FakeClient([reply([text("Chào bạn.")], "end_turn")])
-    advisor(client).answer(ASK)
-    call = client.calls[0]
-    assert call["model"] == "claude-opus-5-5"
-    assert call["betas"] == [FALLBACK_BETA] and call["fallbacks"] == "default"
-    assert call["output_config"] == {"effort": "low"}
-    assert "thinking" not in call and "tool_choice" not in call
-    assert call["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert call["tools"] is TOOLS
-    assert all(t["strict"] and t["input_schema"]["additionalProperties"] is False for t in TOOLS)
-    assert {t["name"] for t in TOOLS} == {
+def test_request_shape() -> None:
+    client = FakeClient([reply([text("Chào bạn.")])])
+    advisor(client).answer(
+        [
+            {"role": "user", "content": "chào"},
+            {"role": "assistant", "content": "Chào bạn"},
+            {"role": "user", "content": "nhà Sơn Trà?"},
+        ]
+    )
+    req = client.calls[0]
+    assert req["model"] == DEFAULT_MODEL == "gemini-3.8-flash"
+    assert [c["role"] for c in req["contents"]] == ["user", "model", "user"]
+    config = req["config"]
+    assert config["system_instruction"] == SYSTEM_PROMPT
+    assert config["automatic_function_calling"] == {"disable": True}
+    assert config["thinking_config"] == {"thinking_level": "LOW"}
+    assert config["tools"] == [{"function_declarations": FUNCTION_DECLARATIONS}]
+    assert {d["name"] for d in FUNCTION_DECLARATIONS} == {
         "search_listings",
         "market_stats",
         "get_listing",
         "list_wards",
     }
+    assert all(d["parameters_json_schema"]["type"] == "object" for d in FUNCTION_DECLARATIONS)
+
+
+def test_gemini_2_models_get_no_thinking_level() -> None:
+    client = FakeClient([reply([text("ok")])])
+    advisor(client, model="gemini-2.5-flash").answer(ASK)
+    assert "thinking_config" not in client.calls[0]["config"]
 
 
 def test_model_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DNPRICE_RAG_MODEL", "claude-sonnet-5-5")
-    assert advisor(FakeClient([])).model == "claude-sonnet-5-5"
+    monkeypatch.setenv("DNPRICE_RAG_MODEL", "gemini-3.6-flash")
+    assert advisor(FakeClient([])).model == "gemini-3.6-flash"
     assert advisor(FakeClient([]), model="explicit").model == "explicit"
+
+
+def test_thought_parts_are_not_part_of_the_answer() -> None:
+    client = FakeClient([reply([thought("suy nghĩ nội bộ"), text("Xin chào.")])])
+    assert advisor(client).answer(ASK).text == "Xin chào."
 
 
 def test_hallucinated_citation_is_dropped() -> None:
     client = FakeClient(
         [
-            reply([tool_use("t1", "search_listings", max_price_vnd=3e9)], "tool_use"),
-            reply([text("Xem [mogi:111] và [mogi:999], hoặc [muaban:222, mogi:888].")], "end_turn"),
+            reply([call("t1", "search_listings", max_price_vnd=3e9)]),
+            reply([text("Xem [mogi:111] và [mogi:999], hoặc [muaban:222, mogi:888].")]),
         ]
     )
     out = advisor(client).answer(ASK)
@@ -183,7 +224,7 @@ def test_hallucinated_citation_is_dropped() -> None:
 
 
 def test_citation_without_any_tool_call_is_dropped() -> None:
-    client = FakeClient([reply([text("Căn [mogi:111] rất tốt.")], "end_turn")])
+    client = FakeClient([reply([text("Căn [mogi:111] rất tốt.")])])
     out = advisor(client).answer(ASK)
     assert out.listing_ids == [] and out.dropped_citations == ["mogi:111"]
     assert "mogi:111" not in out.text
@@ -194,63 +235,65 @@ def test_get_listing_makes_an_id_citable_and_missing_ids_are_errors() -> None:
         [
             reply(
                 [
-                    tool_use("a", "get_listing", listing_id="mogi:111"),
-                    tool_use("b", "get_listing", listing_id="nope:1"),
-                    tool_use("c", "list_wards"),
-                    tool_use("d", "market_stats", ward="hoa cuong", property_type="house"),
-                ],
-                "tool_use",
+                    call("a", "get_listing", listing_id="mogi:111"),
+                    call("b", "get_listing", listing_id="nope:1"),
+                    call("c", "list_wards"),
+                    call("d", "market_stats", ward="hoa cuong", property_type="house"),
+                ]
             ),
-            reply([text("Tin [mogi:111] còn đó.")], "end_turn"),
+            reply([text("Tin [mogi:111] còn đó.")]),
         ]
     )
     out = advisor(client).answer(ASK)
     assert out.listing_ids == ["mogi:111"]
-    results = {r["tool_use_id"]: r for r in client.calls[1]["messages"][-1]["content"]}
-    assert results["b"]["is_error"] is True
-    assert "Sơn Trà" in results["c"]["content"]
-    assert "Hòa Cường" in results["d"]["content"]  # ward name was canonicalized
+    results = responses(client, 1)
+    assert "error" in results["b"]["response"]
+    assert "Sơn Trà" in results["c"]["response"]["result"]
+    assert "Hòa Cường" in results["d"]["response"]["result"]  # ward name was canonicalized
 
 
 def test_unknown_ward_is_a_tool_error_the_model_can_fix() -> None:
     client = FakeClient(
-        [
-            reply([tool_use("a", "search_listings", wards=["Atlantis"])], "tool_use"),
-            reply([text("Xin lỗi.")], "end_turn"),
-        ]
+        [reply([call("a", "search_listings", wards=["Atlantis"])]), reply([text("Xin lỗi.")])]
     )
     advisor(client).answer(ASK)
-    result = client.calls[1]["messages"][-1]["content"][0]
-    assert result["is_error"] is True and "list_wards" in result["content"]
+    assert "list_wards" in responses(client, 1)["a"]["response"]["error"]
 
 
-def test_refusal_is_handled_before_reading_content() -> None:
-    client = FakeClient([reply([tool_use("a", "search_listings")], "refusal")])
+@pytest.mark.parametrize("finish", ["SAFETY", "PROHIBITED_CONTENT", "RECITATION"])
+def test_blocked_turn_never_runs_its_tools(finish: str) -> None:
+    client = FakeClient([reply([call("a", "search_listings")], finish)])
     retriever = FakeRetriever()
     out = advisor(client, retriever).answer(ASK)
     assert out.stop_reason == "refusal" and "không thể" in out.text
-    assert retriever.search_calls == []  # a refused turn's tools never run
+    assert retriever.search_calls == []  # a blocked turn's tools never run
     assert len(client.calls) == 1
 
 
+def test_blocked_prompt_is_a_refusal() -> None:
+    out = advisor(FakeClient([reply([], block="SAFETY")])).answer(ASK)
+    assert out.stop_reason == "refusal" and "không thể" in out.text
+
+
 def test_max_tokens_never_runs_a_cut_off_tool_call() -> None:
-    client = FakeClient([reply([text("Một phần"), tool_use("a", "search_listings")], "max_tokens")])
+    client = FakeClient([reply([text("Một phần"), call("a", "search_listings")], "MAX_TOKENS")])
     retriever = FakeRetriever()
     out = advisor(client, retriever).answer(ASK)
     assert out.stop_reason == "max_tokens" and out.text.startswith("Một phần")
     assert retriever.search_calls == []
 
 
+def test_malformed_function_call_is_retried() -> None:
+    client = FakeClient([reply([], "MALFORMED_FUNCTION_CALL"), reply([text("Xong.")])])
+    assert advisor(client).answer(ASK).text == "Xong."
+    assert len(client.calls) == 2
+
+
 def test_iteration_cap() -> None:
-    looping = reply([tool_use("a", "list_wards")], "tool_use")
+    looping = reply([call("a", "list_wards")])
     client = FakeClient([looping] * 10)
     out = advisor(client, max_iterations=3).answer(ASK)
     assert out.stop_reason == "max_iterations" and len(client.calls) == 3
-
-
-def test_pause_turn_resumes() -> None:
-    client = FakeClient([reply([text("...")], "pause_turn"), reply([text("Xong.")], "end_turn")])
-    assert advisor(client).answer(ASK).text == "Xong."
 
 
 def test_validate_citations_leaves_ordinary_brackets_alone() -> None:
@@ -317,28 +360,42 @@ def test_offline_follow_up_inherits_earlier_constraints() -> None:
     assert filters["min_bedrooms"] == 3
 
 
-def test_without_the_sdk_or_credentials_the_advisor_goes_offline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+def test_without_a_key_the_advisor_goes_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("HOME", "/nonexistent")  # no `ant auth login` profile either
     out = Advisor(FakeRetriever(), make_filters=make_filters).answer(ASK)
     assert out.mode == "offline" and out.notice
 
 
-def test_auth_failure_from_the_sdk_falls_back_offline() -> None:
-    anthropic = pytest.importorskip("anthropic")
+@pytest.mark.parametrize(
+    ("code", "message"), [(400, "API key not valid. Please pass a valid API key."), (403, "")]
+)
+def test_rejected_key_falls_back_offline(code: int, message: str) -> None:
+    errors = pytest.importorskip("google.genai.errors")
 
     class Boom:
         def __init__(self) -> None:
-            def create(**_: Any) -> Any:
-                raise TypeError("Could not resolve authentication method.")
+            def generate(**_: Any) -> Any:
+                raise errors.ClientError(code, {"error": {"code": code, "message": message}})
 
-            self.beta = SimpleNamespace(messages=SimpleNamespace(create=create))
+            self.models = SimpleNamespace(generate_content=generate)
 
     out = advisor(Boom()).answer(ASK)
-    assert out.mode == "offline" and anthropic is not None
+    assert out.mode == "offline" and out.notice and "Gemini" in out.notice
+
+
+def test_other_api_errors_are_not_hidden() -> None:
+    errors = pytest.importorskip("google.genai.errors")
+
+    class Boom:
+        def __init__(self) -> None:
+            def generate(**_: Any) -> Any:
+                raise errors.ServerError(503, {"error": {"code": 503, "message": "overloaded"}})
+
+            self.models = SimpleNamespace(generate_content=generate)
+
+    with pytest.raises(errors.ServerError):
+        advisor(Boom()).answer(ASK)
 
 
 # ---------------------------------------------------------------- query parser

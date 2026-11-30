@@ -56,7 +56,7 @@ The RAG advisor (`docs/rag.md`).
 {"messages": [{"role": "user", "content": "Giá nhà ở Hải Châu khoảng bao nhiêu?"}]}
 ```
 
-Without an Anthropic key it runs in offline rule-based mode, answering from the loaded Silver data.
+Without a Gemini key (`GEMINI_API_KEY`) it runs in offline rule-based mode, answering from the loaded Silver data.
 
 ## Privacy
 
