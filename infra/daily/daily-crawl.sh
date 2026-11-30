@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Daily run: crawl both sources, block on the PII audit, then build Silver.
 # One failing source does not stop the other; a PII hit stops Silver.
+#
+# Alerts: at the start the run logs the health of earlier days (so a day that
+# stopped half-way or never ran shows up in the log). At the end, if
+# DNPRICE_HEARTBEAT_URL is set, it pings that URL (healthchecks.io style:
+# `<url>/fail` on failure). A dead-man's switch on that service also catches
+# runs that never start. Alert problems never change the run's exit status.
 set -uo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -13,11 +19,33 @@ mkdir -p data/logs
 exec >>"data/logs/crawl-$DS.log" 2>&1
 echo "== $(date -Is) daily run ds=$DS"
 
+# Earlier incomplete/missed days get written into today's log. Never blocks the run.
+"$DN" crawl-health --days 7 || echo "crawl-health: problem found (see above)"
+
+alert() { # alert <status>: heartbeat ping and desktop notification, both best-effort
+  local st="$1" url="${DNPRICE_HEARTBEAT_URL:-}"
+  if [ -n "$url" ]; then
+    [ "$st" -eq 0 ] || url="${url%/}/fail"
+    curl -fsS -m 10 --retry 2 -o /dev/null "$url" || echo "heartbeat ping failed (ignored)"
+  fi
+  if [ "$st" -ne 0 ] && command -v notify-send >/dev/null 2>&1; then
+    timeout 5 notify-send "dnprice daily crawl failed" "status=$st, see data/logs/crawl-$DS.log" \
+      >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
 status=0
 for src in mogi muaban; do
   "$DN" crawl --source "$src" --max-pages "$PAGES" --max-fetch "$FETCH" || { echo "crawl $src failed"; status=1; }
 done
-"$DN" audit-pii --ds "$DS" || { echo "PII audit failed: Silver not built"; exit 1; }
+if ! "$DN" audit-pii --ds "$DS"; then
+  echo "PII audit failed: Silver not built"
+  echo "== $(date -Is) done status=1"
+  alert 1
+  exit 1
+fi
 "$DN" silver --ds "$DS" || status=1
 echo "== $(date -Is) done status=$status"
+alert "$status"
 exit "$status"
