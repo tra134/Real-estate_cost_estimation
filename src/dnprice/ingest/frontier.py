@@ -120,11 +120,16 @@ class Frontier:
         return new
 
     def due(self, source: str, now: datetime, limit: int) -> list[FrontierRow]:
-        """Pending rows, plus failed rows whose backoff has passed, oldest first."""
+        """Pending rows, plus failed rows whose backoff has passed.
+
+        Never-fetched listings come first, then the oldest. With a daily fetch cap smaller
+        than the number of listings online, oldest-first alone would spend the whole cap on
+        re-observing known listings and never fetch a new one.
+        """
         cur = self._conn.execute(
             f"SELECT {_COLUMNS} FROM crawl_frontier WHERE source = ? AND "
             "(status = 'pending' OR (status = 'failed' AND next_retry_at <= ?)) "
-            "ORDER BY first_seen_at, listing_key LIMIT ?",
+            "ORDER BY last_fetched_at IS NOT NULL, first_seen_at, listing_key LIMIT ?",
             (source, _ts(now), limit),
         )
         return [FrontierRow(*row) for row in cur]

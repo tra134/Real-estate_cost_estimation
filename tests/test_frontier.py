@@ -36,6 +36,17 @@ def test_due_respects_limit_and_order(frontier: Frontier) -> None:
     assert [r.listing_key for r in frontier.due("s", T0, 1)] == ["a"]
 
 
+def test_due_puts_never_fetched_first(frontier: Frontier) -> None:
+    # "old" was fetched yesterday and is re-queued today; "new" appears today. With a cap of
+    # one fetch, the new listing must win, or a small cap would never reach new listings.
+    frontier.discover("s", [("old", "u")], T0)
+    frontier.mark_fetched("s", "old", "h", T0)
+    day2 = T0 + timedelta(days=1)
+    frontier.discover("s", [("old", "u"), ("new", "u")], day2)
+    assert [r.listing_key for r in frontier.due("s", day2, 1)] == ["new"]
+    assert [r.listing_key for r in frontier.due("s", day2, 10)] == ["new", "old"]
+
+
 def test_content_hash_change_detection(frontier: Frontier) -> None:
     frontier.discover("s", [("1", "u")], T0)
     assert frontier.mark_fetched("s", "1", "h1", T0) is True
@@ -90,7 +101,8 @@ def test_next_day_requeues_fetched_rows_only(frontier: Frontier) -> None:
     next_day = T0 + timedelta(days=1)
     frontier.discover("s", [("1", "u"), ("3", "u")], next_day)  # "2" is gone from the site
     assert frontier.summary("s") == {"pending": 1, "fetched": 1, "failed": 1, "dead": 0}
-    assert [r.listing_key for r in frontier.due("s", next_day, 10)] == ["1", "3"]
+    # "3" was never fetched, so it comes before the re-queued "1"
+    assert [r.listing_key for r in frontier.due("s", next_day, 10)] == ["3", "1"]
 
 
 def test_naive_datetime_rejected(frontier: Frontier) -> None:
