@@ -38,6 +38,12 @@ const INITIAL: FormState = {
   street: "",
 };
 
+const LEVEL_TEXT: Record<PredictResponse["comparable_level"], string> = {
+  ward_type: "cùng loại trong phường",
+  city_type: "cùng loại trên toàn thành phố (phường này ít dữ liệu)",
+  city_all: "trên toàn thành phố (loại này ít dữ liệu)",
+};
+
 function parseNum(s: string): number {
   return Number(s.trim().replace(",", "."));
 }
@@ -284,6 +290,12 @@ export default function PredictPage() {
             {result.comparables.length > 0 && (
               <section className="card">
                 <h2>Tin tương tự</h2>
+                <p className="muted small">
+                  Giá ước tính là trung vị giá/m² (có trọng số theo độ giống) của{" "}
+                  {result.neighbour_count} tin giống nhất, chọn theo loại nhà, diện tích,
+                  phường, tên đường, số phòng ngủ và số tầng. Khoảng giá lấy từ{" "}
+                  {result.comparable_count} tin {LEVEL_TEXT[result.comparable_level]}.
+                </p>
                 <div className="table-scroll">
                   <table>
                     <thead>
@@ -292,6 +304,7 @@ export default function PredictPage() {
                         <th className="num">Diện tích</th>
                         <th className="num">Giá</th>
                         <th className="num">Giá/m²</th>
+                        <th className="num">Độ giống</th>
                         <th className="num">Ngày</th>
                       </tr>
                     </thead>
@@ -310,8 +323,9 @@ export default function PredictPage() {
                           <td className="num">{c.area_m2} m²</td>
                           <td className="num">{formatVnd(c.price_vnd)}</td>
                           <td className="num">
-                            {formatPpm2(c.price_vnd / c.area_m2)}
+                            {formatPpm2(c.price_per_m2_vnd)}
                           </td>
+                          <td className="num">{Math.round(c.similarity * 100)}%</td>
                           <td className="num">{formatDate(c.first_seen_at)}</td>
                         </tr>
                       ))}

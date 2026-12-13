@@ -55,3 +55,36 @@ villa 0.214 / 0.273.
 types fits poorly. This is O2 (per-type models) territory once there is more data. With 4
 folds of ~88 rows, differences under ~0.02 are within noise; the noise-floor check (5 seeds,
 §6.3) comes with more data.
+
+## 005: nearest comparables for /predict (2026-12-13), PROVISIONAL
+
+Numbered after the planned #003/#004 (Gold re-export runs), which are still to do.
+
+- **Hypothesis:** a valuer prices a home from the few listings most like it, not from every
+  listing in the ward. Taking the similarity-weighted median price/m² of the K most similar
+  listings of the same type should beat the ward × type median
+- **Change:** `/predict` (`src/dnprice/api/predict.py`, `comparables-knn-v1`). Distance =
+  |log area ratio| + 0.7 if another ward − 0.3 if the same street + 0.1 per bedroom/floor of
+  difference (cap 3); weight 1/(0.1 + distance); K = 10. The interval keeps the width of the
+  ward × type pool, re-centred on the new estimate. The same hand-set adjustments as before
+- **Data:** live Silver on 2026-12-13, 871 listings (one per property cluster, real wards,
+  house 389, land 266, apartment 203, villa 13)
+- **Split:** leave-one-out: each listing priced from all the others, with the fields a user
+  enters (type, ward, area, street, bedrooms, floors, road width, legal status) as far as the
+  listing has them. Cross-sectional only; walk-forward waits for ~8 weeks of history.
+  Reproduce: `uv run python -m dnprice.ml.loo_eval --silver data/silver` (~2 min, no `ml` group)
+
+| Model | MdAPE | PPE10 | PPE20 |
+|---|---|---|---|
+| Ward × type median (old `/predict`) | 0.241 | 0.206 | 0.420 |
+| **Nearest comparables, K = 10** | **0.206** | **0.295** | **0.493** |
+
+By type (ward × type / comparables): apartment 0.160 / 0.130, house 0.248 / 0.216, land
+0.282 / 0.238, villa (13 rows) 0.371 / 0.299. A first prototype also tried K = 5 (0.216) and
+K = 20 (0.220), so K = 10 was kept.
+
+**Reading:** better for every type, and PPE10 up by 9 points. Most of the gain needs the
+optional fields: with only type, ward and area the comparables estimator is level with the
+baseline (0.240), so the street, bedrooms and floors carry the signal. The weights are hand
+set on the same data they are scored on, so the gain is a little optimistic; a fitted model
+must beat 0.206, not 0.241, to be promoted (§7.1).

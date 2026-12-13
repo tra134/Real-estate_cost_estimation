@@ -29,6 +29,8 @@ export interface Comparable {
   ward_new: string;
   area_m2: number;
   price_vnd: number;
+  price_per_m2_vnd: number;
+  similarity: number; // 1 = identical on every compared field
   first_seen_at: string; // ISO date
 }
 
@@ -41,6 +43,9 @@ export interface PredictResponse {
   model_version: string;
   factors: PriceFactor[];
   comparables: Comparable[];
+  comparable_level: "ward_type" | "city_type" | "city_all";
+  comparable_count: number; // listings in the pool the interval comes from
+  neighbour_count: number; // nearest listings the price comes from
 }
 
 export interface WardMarket {
