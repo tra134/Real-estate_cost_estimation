@@ -1,0 +1,19 @@
+# Allow-list: send the build only what the image needs. Everything else (data/bronze,
+# data/state with the crawl frontier, data/logs, .env, .claude, notebooks, ...) stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!web/
+!data/silver/
+
+# Never, even inside an allowed folder
+**/.env
+**/.env.*
+**/.claude
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/dist
+data/silver/_staging

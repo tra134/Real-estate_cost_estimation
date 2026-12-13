@@ -23,14 +23,25 @@ In memory, per process, stdlib only (`src/dnprice/api/limits.py`).
 | `DNPRICE_RATE_LIMIT_CHAT` | 10 | `/chat` requests per minute per client IP |
 | `DNPRICE_RATE_LIMIT_DEFAULT` | 120 | requests per minute per client IP for every other endpoint |
 | `DNPRICE_PREDICT_CACHE_SIZE` | 1024 | max cached `/predict` responses (LRU) |
+| `DNPRICE_CLIENT_IP_HEADER` | unset | header a trusted proxy overwrites with the real client IP (`Fly-Client-IP` on Fly.io); the limiter keys on it. Set it only behind such a proxy |
 
-Setting any of them to `0` turns that feature off.
+Setting any of the numbers to `0` turns that feature off.
 
-- **Limiter:** a token bucket per client IP (the socket peer; `X-Forwarded-For` is not trusted because anyone can forge it, so behind a reverse proxy the proxy must do the limiting or this needs a trusted-proxy setting). The burst equals one minute of allowance. Over the limit the API answers `429` with a `Retry-After` header (seconds) and `{"detail": "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau N giây."}`. `/healthz` is exempt. Idle buckets are swept every minute and at most 10,000 clients are tracked.
+- **Limiter:** a token bucket per client IP (the socket peer; `X-Forwarded-For` is not trusted because anyone can forge it, so behind a reverse proxy set `DNPRICE_CLIENT_IP_HEADER` to the header the proxy itself writes). The burst equals one minute of allowance. Over the limit the API answers `429` with a `Retry-After` header (seconds) and `{"detail": "Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau N giây."}`. `/healthz` is exempt. Idle buckets are swept every minute and at most 10,000 clients are tracked.
 - **Cache:** `/predict` responses are keyed by the request body with the ward and street folded (case, accents, spacing) and field order ignored. Responses carry `X-Cache: hit` or `miss`. The cache belongs to the loaded Silver state, so loading Silver again (`reload_silver(app)`, or a restart) empties it. Errors are never cached.
 - **Load tests:** all k6 traffic comes from one IP, so run `tests/load/api_smoke.js` with `DNPRICE_RATE_LIMIT_DEFAULT=0 DNPRICE_RATE_LIMIT_CHAT=0 dn serve`. `tests/load/rate_limit.js` (about 15 s) needs the limits on and checks that 429s with `Retry-After` appear while `/healthz` stays 200. Both run with `k6 run -e BASE_URL=http://127.0.0.1:8000 <file>`.
 
-The web app uses the API when `web/.env` contains `VITE_API_URL=http://127.0.0.1:8000`.
+The web app uses the API when `web/.env` contains `VITE_API_URL=http://127.0.0.1:8000`; `VITE_API_URL=/` means the same origin as the page.
+
+## Public demo settings
+
+Used by the `Dockerfile` and `fly.toml` (see `docs/deploy.md`):
+
+| Env var | Meaning |
+| --- | --- |
+| `DNPRICE_WEB_DIST` | folder of the built web app; when it holds `index.html` the API also serves it at `/`, after every API route |
+| `DNPRICE_PUBLIC=1` | turns off `/docs`, `/redoc` and `/openapi.json` |
+| `DNPRICE_HIDE_IMAGES=1` | empties `image_url`/`image_urls` in `/listings` and `/listings/{id}`, so the site does not hotlink Mogi/Muaban photos; the link to the original listing stays |
 
 ## Endpoints
 

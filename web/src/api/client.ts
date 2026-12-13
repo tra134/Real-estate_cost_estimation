@@ -15,9 +15,12 @@ import type {
   WardMarket,
 } from "./types";
 
-const baseUrl = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+// Empty or unset: mock data. "/" means the API is on the same origin as the page (the Docker
+// image serves both), so requests go to relative paths like "/predict".
+const rawApiUrl = (import.meta.env.VITE_API_URL ?? "").trim();
+const baseUrl = rawApiUrl.replace(/\/+$/, "");
 
-export const usingMock: boolean = baseUrl === "";
+export const usingMock: boolean = rawApiUrl === "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(baseUrl + path, init);

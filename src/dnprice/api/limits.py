@@ -19,6 +19,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 RATE_CHAT_ENV = "DNPRICE_RATE_LIMIT_CHAT"
 RATE_DEFAULT_ENV = "DNPRICE_RATE_LIMIT_DEFAULT"
 CACHE_SIZE_ENV = "DNPRICE_PREDICT_CACHE_SIZE"
+# Name of a header that a trusted reverse proxy sets to the real client IP (for example
+# `Fly-Client-IP` on Fly.io). Set it only behind such a proxy: anyone can send the header.
+CLIENT_IP_HEADER_ENV = "DNPRICE_CLIENT_IP_HEADER"
 DEFAULT_RATE_CHAT = 10  # requests per minute per client
 DEFAULT_RATE_DEFAULT = 120
 DEFAULT_CACHE_SIZE = 1024
@@ -99,12 +102,33 @@ class TokenBucketLimiter:
 
 
 class RateLimitMiddleware:
-    """Pure ASGI middleware: one limiter for /chat, one for everything else, /healthz exempt."""
+    """Pure ASGI middleware: one limiter for /chat, one for everything else, /healthz exempt.
 
-    def __init__(self, app: ASGIApp, chat: TokenBucketLimiter, default: TokenBucketLimiter) -> None:
+    By default the client is the socket peer. Behind a reverse proxy every request comes from the
+    proxy, so `client_ip_header` names a header the proxy overwrites with the real client IP.
+    X-Forwarded-For is never used: its left part comes from the client and can be forged.
+    """
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        chat: TokenBucketLimiter,
+        default: TokenBucketLimiter,
+        client_ip_header: str | None = None,
+    ) -> None:
         self.app = app
         self.chat = chat
         self.default = default
+        self.client_ip_header = client_ip_header.strip().lower() if client_ip_header else None
+
+    def client_key(self, scope: Scope) -> str:
+        request = Request(scope)
+        if self.client_ip_header:
+            value = request.headers.get(self.client_ip_header, "").strip()
+            if value:
+                return value
+        client = request.client
+        return client.host if client else "unknown"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] == "OPTIONS":
@@ -115,9 +139,7 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
         limiter = self.chat if path == "/chat" else self.default
-        # The socket peer. X-Forwarded-For is not trusted: anyone could forge it.
-        client = Request(scope).client
-        wait = limiter.acquire(client.host if client else "unknown")
+        wait = limiter.acquire(self.client_key(scope))
         if wait > 0:
             seconds = max(1, math.ceil(wait))
             response = JSONResponse(

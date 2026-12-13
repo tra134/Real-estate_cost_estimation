@@ -11,12 +11,14 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from dnprice.api import detail as listing_detail
 from dnprice.api import listings as listing_cards
 from dnprice.api import market, trend
 from dnprice.api.limits import (
     CACHE_SIZE_ENV,
+    CLIENT_IP_HEADER_ENV,
     DEFAULT_CACHE_SIZE,
     DEFAULT_RATE_CHAT,
     DEFAULT_RATE_DEFAULT,
@@ -48,6 +50,22 @@ from dnprice.silver.build import DEFAULT_SILVER
 SILVER_ENV = "DNPRICE_SILVER"
 CORS_ENV = "DNPRICE_CORS_ORIGINS"
 DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+# Folder of the built web app (`web/dist`). When set, the API serves it at `/` (same origin).
+WEB_DIST_ENV = "DNPRICE_WEB_DIST"
+# Public demo: hide the interactive API docs (/docs, /redoc, /openapi.json).
+PUBLIC_ENV = "DNPRICE_PUBLIC"
+# Drop third-party photo URLs from listing cards and details, so the site does not hotlink them.
+HIDE_IMAGES_ENV = "DNPRICE_HIDE_IMAGES"
+
+
+def env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _strip_images(rows: Any) -> None:
+    for row in rows:
+        row["image_url"] = None
+        row["image_urls"] = []
 
 
 @dataclass
@@ -68,6 +86,10 @@ class AppState:
 def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
     docs = build_documents(silver_root)
     cards = listing_cards.build_cards(silver_root)
+    details = listing_detail.build_details(silver_root, cards)
+    if env_flag(HIDE_IMAGES_ENV):
+        _strip_images(cards)
+        _strip_images(details.values())
     retriever = Retriever(docs)
     return AppState(
         silver_root=silver_root,
@@ -77,7 +99,7 @@ def load_state(silver_root: Path, cache_size: int | None = None) -> AppState:
         trends=market.trends(docs),
         wards=[w for w in retriever.wards() if market.is_real_ward(w)],
         cards=cards,
-        details=listing_detail.build_details(silver_root, cards),
+        details=details,
         price_moves=trend.price_moves(silver_root),
         # The cache lives on the state, so loading new Silver starts with an empty cache.
         predict_cache=LRUCache(
@@ -115,7 +137,14 @@ def _import_route_module(name: str) -> ModuleType:
 def create_app(silver_root: Path | None = None) -> FastAPI:
     root = silver_root or Path(os.environ.get(SILVER_ENV) or DEFAULT_SILVER)
     state = load_state(root)
-    app = FastAPI(title="dnprice", version="0.1.0")
+    public = env_flag(PUBLIC_ENV)
+    app = FastAPI(
+        title="dnprice",
+        version="0.1.0",
+        docs_url=None if public else "/docs",
+        redoc_url=None if public else "/redoc",
+        openapi_url=None if public else "/openapi.json",
+    )
     app.state.dn = state
 
     # Added before CORS so CORS is outermost and 429 responses still carry CORS headers.
@@ -123,6 +152,7 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
         RateLimitMiddleware,
         chat=TokenBucketLimiter(env_int(RATE_CHAT_ENV, DEFAULT_RATE_CHAT)),
         default=TokenBucketLimiter(env_int(RATE_DEFAULT_ENV, DEFAULT_RATE_DEFAULT)),
+        client_ip_header=os.environ.get(CLIENT_IP_HEADER_ENV) or None,
     )
 
     extra = [o.strip() for o in os.environ.get(CORS_ENV, "").split(",") if o.strip()]
@@ -246,5 +276,10 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
         s = get_state(request)
         result: dict[str, Any] = module.chat([m.model_dump() for m in req.messages], s.advisor)
         return result
+
+    # Last, so every API route above wins over a file of the same path.
+    web_dist = os.environ.get(WEB_DIST_ENV)
+    if web_dist and (Path(web_dist) / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=web_dist, html=True), name="web")
 
     return app
