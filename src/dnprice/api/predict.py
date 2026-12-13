@@ -1,17 +1,21 @@
-"""Honest baseline price estimator: the median price per m2 of comparable listings.
+"""Comparables price estimator: the price per m2 of the most similar listings.
 
-This is NOT a fitted model. It is the ward x property-type median (experiments #001/#002),
-plus a few small hand-set heuristic adjustments. The adjustments are transparent rules of
-thumb, not learned coefficients, and should be replaced once a model is promoted.
+This is NOT a fitted model. It works the way a valuer does: find the K listings most like
+the one asked about (same type; then closest area, same ward, same street, similar bedrooms
+and floors), take their similarity-weighted median price per m2 and multiply by the area.
+In a leave-one-out backtest (experiment #005) this beat the ward x type median for every
+property type. A few small hand-set heuristic adjustments follow; they are transparent rules
+of thumb, not learned coefficients, and should be replaced once a model is promoted.
 """
 
+import math
 import statistics
 from typing import Any
 
 from dnprice.parse.common import fold
 from dnprice.rag.search import Retriever, SearchFilters
 
-MODEL_VERSION = "baseline-ward-type-median-v1"
+MODEL_VERSION = "comparables-knn-v1"
 INTERVAL_LEVEL = 0.8
 MIN_COMPARABLES = 5
 FALLBACK_BAND = 0.4  # +-40% when there is too little data for an empirical interval
@@ -23,6 +27,12 @@ FLOOR_TYPES = {"house", "villa", "shophouse"}
 CLEAN_LEGAL = {"so_do", "so_hong"}
 WEAK_LEGAL = {"hdmb", "dang_cho_so", "so_chung"}
 N_COMPARABLES = 5
+K_NEIGHBOURS = 10  # experiment #005: k=10 beat k=5 and k=20
+# Similarity distance: |log area ratio| plus these penalties (0 = identical listing).
+OTHER_WARD_PENALTY = 0.7
+SAME_STREET_BONUS = 0.3
+ROOM_PENALTY_PER_UNIT, ROOM_PENALTY_CAP = 0.1, 3
+WEIGHT_EPS = 0.1
 
 
 class UnknownWardError(ValueError):
@@ -58,7 +68,34 @@ def _fetch(retriever: Retriever, ptype: str | None, ward: str | None) -> list[di
     return retriever.search_listings(None, filters, k=max(len(retriever), 1))
 
 
-def _comparable(d: dict[str, Any], fallback_ward: str) -> dict[str, Any]:
+def _distance(req: dict[str, Any], ward: str, d: dict[str, Any]) -> float:
+    """How unlike the request a listing is; 0 means identical on every field we compare."""
+    dist = abs(math.log(float(d["area_m2"]) / float(req["area_m2"])))
+    if d.get("ward") != ward:
+        dist += OTHER_WARD_PENALTY
+    street = req.get("street")
+    if street and d.get("street") and fold(str(street)) == fold(str(d["street"])):
+        dist -= SAME_STREET_BONUS
+    for key in ("bedrooms", "floors"):
+        a, b = _num(req.get(key)), _num(d.get(key))
+        if a is not None and b is not None:
+            dist += ROOM_PENALTY_PER_UNIT * min(abs(a - b), ROOM_PENALTY_CAP)
+    return max(dist, 0.0)
+
+
+def _weighted_median(pairs: list[tuple[float, float]]) -> float:
+    """Median of (value, weight) pairs: the value where the running weight passes half."""
+    pairs = sorted(pairs)
+    half = sum(w for _, w in pairs) / 2
+    acc = 0.0
+    for value, weight in pairs:
+        acc += weight
+        if acc >= half:
+            return value
+    return pairs[-1][0]
+
+
+def _comparable(d: dict[str, Any], fallback_ward: str, dist: float) -> dict[str, Any]:
     urls = d.get("source_urls") or []
     return {
         "listing_id": d["listing_id"],
@@ -68,6 +105,8 @@ def _comparable(d: dict[str, Any], fallback_ward: str) -> dict[str, Any]:
         "ward_new": d.get("ward") or fallback_ward,
         "area_m2": d["area_m2"],
         "price_vnd": d["price_vnd"],
+        "price_per_m2_vnd": round(float(d["price_per_m2_vnd"])),
+        "similarity": round(1.0 / (1.0 + dist), 3),
         "first_seen_at": str(d.get("first_seen_at") or "")[:10] if d.get("first_seen_at") else "",
     }
 
@@ -106,8 +145,19 @@ def predict(
 
     ppm = [float(d["price_per_m2_vnd"]) for d in comps]
     median_ppm = statistics.median(ppm)
-    base = median_ppm * area
     enough = len(comps) >= MIN_COMPARABLES
+
+    # Nearest neighbours: same type city-wide (a nearby ward beats a far-off type), else all.
+    candidates = city_type if len(city_type) >= MIN_COMPARABLES else levels[-1][1]
+    scored = sorted(
+        ((_distance(req, ward, d), d) for d in candidates),
+        key=lambda t: (t[0], t[1]["listing_id"]),
+    )
+    neighbours = scored[:K_NEIGHBOURS]
+    knn_ppm = _weighted_median(
+        [(float(d["price_per_m2_vnd"]), 1.0 / (WEIGHT_EPS + dist)) for dist, d in neighbours]
+    )
+    base = knn_ppm * area
 
     # Heuristic adjustments, each a signed fraction of the base price.
     pcts: list[tuple[str, float]] = []
@@ -133,8 +183,9 @@ def predict(
     ratio = 1.0 + total_pct
     price = _round(base * ratio)
     if enough:
-        low = _round(_quantile(ppm, 0.1) * area * ratio)
-        high = _round(_quantile(ppm, 0.9) * area * ratio)
+        # The spread of the wider comparable pool, re-centred on the neighbours' estimate.
+        low = _round(base * ratio * _quantile(ppm, 0.1) / median_ppm)
+        high = _round(base * ratio * _quantile(ppm, 0.9) / median_ppm)
     else:
         low, high = _round(price * (1 - FALLBACK_BAND)), _round(price * (1 + FALLBACK_BAND))
     low, high = min(low, price), max(high, price)
@@ -150,7 +201,6 @@ def predict(
         factors.append({"name": "Ít dữ liệu so sánh", "effect_vnd": 0.0})
     factors.sort(key=lambda f: -abs(f["effect_vnd"]))
 
-    ranked = sorted(comps, key=lambda d: (abs(float(d["area_m2"]) - area), d["listing_id"]))
     return {
         "price_vnd": price,
         "interval_low_vnd": low,
@@ -159,9 +209,10 @@ def predict(
         "price_per_m2_vnd": round(price / area),
         "model_version": MODEL_VERSION,
         "factors": factors,
-        "comparables": [_comparable(d, ward) for d in ranked[:N_COMPARABLES]],
+        "comparables": [_comparable(d, ward, dist) for dist, d in neighbours[:N_COMPARABLES]],
         "comparable_level": level,
         "comparable_count": len(comps),
+        "neighbour_count": len(neighbours),
     }
 
 
