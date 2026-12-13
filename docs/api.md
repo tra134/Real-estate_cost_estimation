@@ -132,11 +132,11 @@ Request:
 {"property_type": "house", "ward_new": "Hải Châu", "area_m2": 80, "road_width_m": 5, "floors": 3, "legal_status": "so_hong"}
 ```
 
-Response (shape abridged; header `X-Cache: hit|miss`): the estimate, an 80% range, the model name `baseline-ward-type-median-v1`, and 5 comparables.
+Response (shape abridged; header `X-Cache: hit|miss`): the estimate, an 80% range, the model name `comparables-knn-v1`, the 5 most similar comparables (each with `price_per_m2_vnd` and a `similarity` from 0 to 1), and `comparable_level` / `comparable_count` / `neighbour_count`.
 
 Errors (never cached): `422` with a Vietnamese `detail` for an invalid body or a ward not in Silver (`"Không tìm thấy phường: ..."`), and `404` (`"Chưa có tin rao so sánh để định giá."`) when Silver holds no listings to compare with.
 
-Caveat: this is not a trained model. It takes the median price/m² of comparables in the same ward and type, backing off to the whole city when there are fewer than 5. The 80% range is the 10th to 90th percentile. Small, documented heuristic adjustments apply for road width, floors and legal status. The 5 comparables are those closest in area. It will be replaced by the promoted model (`plan.md` §7.1, §8).
+Caveat: this is not a trained model. It works like a valuer: it takes the similarity-weighted median price/m² of the 10 listings of the same type most like the request (closest area, same ward, same street, similar bedrooms and floors) and multiplies by the area. The 80% range keeps the 10th–90th percentile width of the ward × type pool (backing off to the whole city when there are fewer than 5), re-centred on that estimate. Small, documented heuristic adjustments apply for road width, floors and legal status. Leave-one-out MdAPE 0.206 vs 0.241 for the old ward × type median (`docs/experiments.md` #005). It will be replaced by a promoted model that beats it (`plan.md` §7.1, §8).
 
 ### `POST /chat`
 

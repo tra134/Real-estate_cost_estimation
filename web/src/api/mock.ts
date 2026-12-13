@@ -122,6 +122,8 @@ function predict(req: PredictRequest): PredictResponse {
       ward_new: req.ward_new,
       area_m2: a,
       price_vnd: Math.round((price / area) * f * a / 1e6) * 1e6,
+      price_per_m2_vnd: Math.round((price / area) * f),
+      similarity: Math.round((0.95 - i * 0.08) * 1000) / 1000,
       first_seen_at: `2026-11-${String(day).padStart(2, "0")}`,
     };
   });
@@ -135,6 +137,9 @@ function predict(req: PredictRequest): PredictResponse {
     model_version: "mau-0.0",
     factors: factors.sort((a, b) => Math.abs(b.effect_vnd) - Math.abs(a.effect_vnd)),
     comparables,
+    comparable_level: "ward_type",
+    comparable_count: 24,
+    neighbour_count: 10,
   };
 }
 

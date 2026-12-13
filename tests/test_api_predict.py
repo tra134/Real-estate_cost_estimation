@@ -45,16 +45,48 @@ def _hc_rows(n: int = 10, **kw: Any) -> list[dict[str, Any]]:
 REQ: dict[str, Any] = {"property_type": "house", "ward_new": "hai chau", "area_m2": 100.0}
 
 
-def test_median_and_interval(tmp_path: Path) -> None:
-    r = _retriever(tmp_path, _hc_rows(11))  # ppm2 100..200M, median 150M
+def test_neighbours_and_interval(tmp_path: Path) -> None:
+    # 11 identical-looking listings, ppm2 100..200M: the 10 nearest (ties by id) are h00..h09,
+    # whose equal-weight median is 140M. The pool's p10/p90 (110M/190M around its 150M median)
+    # set the interval's width around that estimate.
+    r = _retriever(tmp_path, _hc_rows(11))
     out = predict(REQ, r, [])
     assert out["model_version"] == MODEL_VERSION
-    assert out["price_vnd"] == 15e9
+    assert out["price_vnd"] == 14e9
     assert out["interval_level"] == 0.8
-    assert out["interval_low_vnd"] == 11e9  # p10 = 110M * 100
-    assert out["interval_high_vnd"] == 19e9
-    assert out["price_per_m2_vnd"] == 150e6
+    assert out["interval_low_vnd"] == pytest.approx(14e9 * 110 / 150, abs=1e7)
+    assert out["interval_high_vnd"] == pytest.approx(14e9 * 190 / 150, abs=1e7)
+    assert out["price_per_m2_vnd"] == 140e6
     assert out["comparable_level"] == "ward_type"
+    assert out["comparable_count"] == 11
+    assert out["neighbour_count"] == 10
+
+
+def test_closest_area_dominates(tmp_path: Path) -> None:
+    # 5 listings the same size as the request at 200M/m2, 10 much smaller ones at 100M/m2.
+    rows = [_row(f"a{i}", area_m2=100.0, price_vnd=200e6 * 100) for i in range(5)]
+    rows += [_row(f"b{i:02d}", area_m2=30.0, price_vnd=100e6 * 30) for i in range(10)]
+    out = predict(REQ, _retriever(tmp_path, rows), [])
+    assert out["price_vnd"] == 20e9
+    assert [c["listing_id"] for c in out["comparables"]] == [f"a{i}" for i in range(5)]
+    assert out["comparables"][0]["similarity"] == 1.0
+    assert out["comparables"][0]["price_per_m2_vnd"] == 200e6
+
+
+def test_same_ward_preferred_over_other_ward(tmp_path: Path) -> None:
+    rows = [_row(f"h{i}", price_vnd=150e6 * 50) for i in range(5)]
+    rows += [_row(f"s{i:02d}", ward_new="Sơn Trà", price_vnd=60e6 * 50) for i in range(10)]
+    out = predict({**REQ, "area_m2": 50.0}, _retriever(tmp_path, rows), [])
+    assert out["price_vnd"] == 150e6 * 50
+    assert {c["ward_new"] for c in out["comparables"]} == {"Hải Châu"}
+
+
+def test_same_street_and_rooms_rank_first(tmp_path: Path) -> None:
+    rows = [_row(f"x{i}", street="Lê Lợi", bedrooms=3) for i in range(2)]
+    rows += [_row(f"y{i}", street="Trần Phú", bedrooms=6) for i in range(6)]
+    req = {**REQ, "area_m2": 50.0, "street": "le loi", "bedrooms": 3}
+    out = predict(req, _retriever(tmp_path, rows), [])
+    assert [c["listing_id"] for c in out["comparables"][:2]] == ["x0", "x1"]
 
 
 def test_backoff_levels(tmp_path: Path) -> None:
@@ -135,13 +167,15 @@ def test_errors(tmp_path: Path) -> None:
         predict({**REQ, "area_m2": 0}, r, [])
 
 
-def test_comparables_sorted_by_area_closeness(tmp_path: Path) -> None:
+def test_comparables_sorted_by_similarity(tmp_path: Path) -> None:
     areas = [30.0, 45.0, 90.0, 100.0, 110.0, 150.0, 300.0]
     rows = [_row(f"c{int(a)}", area_m2=a, price_vnd=a * 100e6) for a in areas]
     r = _retriever(tmp_path, rows)
     out = predict(REQ, r, [])
     got = [c["area_m2"] for c in out["comparables"]]
     assert got == [100.0, 110.0, 90.0, 150.0, 45.0]
+    sims = [c["similarity"] for c in out["comparables"]]
+    assert sims == sorted(sims, reverse=True)
     c = out["comparables"][0]
     assert c["source_url"] == "https://example.test/c100"
     assert c["first_seen_at"] == "2026-05-01"

@@ -34,6 +34,8 @@ class Comparable(BaseModel):
     ward_new: str
     area_m2: float
     price_vnd: float
+    price_per_m2_vnd: float
+    similarity: float  # 1 = identical on every compared field, falls towards 0
     first_seen_at: str
 
 
@@ -46,6 +48,9 @@ class PredictResponse(BaseModel):
     model_version: str
     factors: list[PriceFactor]
     comparables: list[Comparable]
+    comparable_level: Literal["ward_type", "city_type", "city_all"]
+    comparable_count: int
+    neighbour_count: int
 
 
 class WardMarket(BaseModel):
