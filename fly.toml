@@ -1,0 +1,39 @@
+# Fly.io config for the public demo (docs/deploy.md). `fly deploy` uploads the local folder,
+# including data/silver, and builds the Dockerfile; nothing is built from GitHub.
+app = "dnprice-demo"  # must be unique on Fly.io: change it if the name is taken
+primary_region = "sin"  # Singapore, the closest region to Da Nang
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Fly's proxy sets Fly-Client-IP to the real client address; the rate limiter keys on it.
+  DNPRICE_CLIENT_IP_HEADER = "Fly-Client-IP"
+  # Do not hotlink Mogi/Muaban photos on a public site; set to "0" to show them.
+  DNPRICE_HIDE_IMAGES = "1"
+  DNPRICE_RATE_LIMIT_CHAT = "10"
+  DNPRICE_RATE_LIMIT_DEFAULT = "120"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  # 0 = free while idle, but the first visit waits a few seconds. Set 1 before the interview.
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
