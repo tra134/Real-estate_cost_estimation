@@ -10,7 +10,7 @@
 
 ## Current status and next steps (start here)
 
-**For any agent picking up this work.** Last updated 2026-11-30. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
+**For any agent picking up this work.** Last updated 2026-12-14. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
 **The owner's current goal is to finish the codebase first.** Since 2026-11-22 the daily crawl (21:00) and the nightly Drive backup (23:30) run on `systemd` user timers (`docs/later.md`). Do not set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
 
@@ -53,14 +53,18 @@
 - `/predict` uses nearest comparables (2026-12-13, PR #50): the similarity-weighted median price/m² of the 10 most similar listings of the same type (area, ward, street, bedrooms, floors), with a similarity score per comparable shown in the UI. Leave-one-out on 871 listings: MdAPE 0.206 vs 0.241 for the ward × type median, better for every type (`docs/experiments.md` #005, `dnprice.ml.loo_eval`). This is the new bar a fitted model must beat
 - Demo deploy prep (2026-12-13, `chore/deploy-demo`): one Docker image (Node builds `web/dist`, Python slim + uv with the `api` and `rag` extras) that serves the web app and the API on the same origin, with `data/silver` copied in at build time (never on GitHub). Target Fly.io (`fly.toml`, region `sin`, one 512 MB machine). Public settings: API docs off, photos hidden, rate limit keyed on `Fly-Client-IP`, `/chat` offline unless a Gemini key is set as a secret. Steps in `docs/deploy.md`
 
+- Model loop (2026-12-14, PR #52): `python -m dnprice.ml.fit` trains a HistGradientBoosting challenger (L1 on log price, ml group) with split-conformal 90% intervals per type and registers it in `data/models/`; stdlib `dn gate` (§7.1: ≥1% MdAPE gain, paired bootstrap CI, slice guardrails, coverage 87–93%), `dn promote --approve` (manual for the first 3, 7-day shadow), `dn rollback`, `dn models`; `/predict` serves the champion when one exists, else comparables. See `docs/model-loop.md`. No model trained on real data yet
+- Monitoring and ops dashboard (2026-12-14, PR #53): `dn monitor` (§7.3: 7-day MdAPE/PPE20, 28-day coverage, retrain flag `data/monitor/retrain_requested`, crawl health), `GET /ops/summary` and the web "Vận hành" tab with live error per day. This replaces Grafana/Metabase in §8 for now (no Postgres needed)
+- Whole loop scheduled (2026-12-14, PR #54): the daily script runs score, backtest-report and monitor after Silver; DAGs `gold_daily`, `score_daily`, `train_weekly` (skips under 200 new listings unless a retrain is requested; never promotes); `make loop DS=... [SKIP_CRAWL=1]`. **Phase 2 exit check (2026-12-14):** `make loop DS=2026-12-11 SKIP_CRAWL=1` ran audit → Silver → Gold → score → backtest → monitor on a real day; on 2026-12-13 the volume audit correctly halted publish (4 Muaban records). Live backtest backfilled for all Silver days: 7-day MdAPE 28.4% on 116 listings, rolling 28-day 37.0% (provisional)
+
 ### Do next, in order
 
-1. Check the first daily runs with the Muaban categories (from 2026-11-30): `dn crawl-health` new counts, run length (~70 min), PII audit, apartment/land rows in Silver
-2. Add `dn score --ds` to the daily script, so the live-backtest series starts accumulating
-3. When Colab has resources: re-export Gold (now with clusters, road width, floors, more types), then run baselines as two one-change experiments: #003 dedup clusters only (old parser output), #004 adding road width and floors. Record both in `docs/experiments.md`
-4. Try the advisor's LLM mode with a key, checked against the golden questions; replace the baseline `/predict` with the promoted model once run #003/#004 and the gate (§7.1) exist
-5. In Colab, cut Da Nang from the Vietnam OSM extract (~317 MB) with `osmium` to `.osm.gz`, run `dn build-street-table`, then `dn geo-match` to measure how many Silver streets match; install `h3`; add the scope-polygon audit once ward polygons exist
-6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`): the stack runs and the DAGs parse, but no DAG has run a task yet. Enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)
+1. Keep the daily crawl healthy: 2026-12-09 missed, 12-10 and 12-12 had no network at 21:00 (DNS failure), 12-13 Mogi failed on SSL and Silver failed because the disk was full (now 34 GB free; Docker images use ~16 GB, 8 GB reclaimable). Check `dn crawl-health` and the "Vận hành" tab daily
+2. In Colab: re-export Gold, run `python -m dnprice.ml.fit` on the real data and the baselines (experiments #003/#004 as one-change runs, record in `docs/experiments.md`). Copy the version dir to `data/models/`, run `dn gate`; first promotions need `dn promote --approve`
+3. Make `dn score` also write the champion's interval bounds and the challenger's predictions, so the monitor's coverage and the shadow check (§7.1) use live data (both are stubs now)
+4. Try the advisor's LLM mode with a key, checked against the golden questions
+5. In Colab, cut Da Nang from the Vietnam OSM extract with `osmium`, run `dn build-street-table` and `dn geo-match`; install `h3`; add the scope-polygon audit once ward polygons exist
+6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`), and enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)
 7. Let the daily crawl run so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 
 Keep real crawls small while developing, and show the owner the evidence for each exit criterion before moving on.
@@ -71,6 +75,8 @@ Keep real crawls small while developing, and show the owner the evidence for eac
 - Muaban re-dates old listings every night, so `posted_at` is unreliable there; use `first_seen_at` (§5.3)
 - For Muaban apartments `street` falls back to the project name when the address has no street
 - The 2026-11-26 run stopped half-way (Muaban has no Bronze that day)
+- Live backtest 2026-11-30 (346 listings, MdAPE 61.7%) is the first crawl of the new Muaban categories, really a backlog, but only the first observation date is flagged `is_backlog`; it inflates the rolling 28-day error until it leaves the window
+- The `/predict` cache is not keyed on model version: restart the API after a promotion
 
 ---
 
@@ -453,7 +459,7 @@ Each day, listings first seen that day are scored by a model frozen *before* the
 - **FastAPI:** `POST /predict` (price, interval, top SHAP factors, comparables), `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz` (a `/market/heatmap` follows geocoding)
 - **Status (2026-11-17):** the FastAPI service exists in `src/dnprice/api/` (`dn serve`, details in `docs/api.md`) with `/healthz`, `/wards`, `/market/wards`, `/market/trends`, `/predict` and `/chat`, loading Silver once at startup. `/predict` is an honest baseline (`baseline-ward-type-median-v1`, median of same-ward comparables with small heuristic adjustments), not a trained model, until a model is promoted. `/market/heatmap` waits for geocoding. No auth or rate limiting yet; localhost only
 - **UI (decided 2026-11-17: built now, before the backend, on mock data):** React (Vite + TypeScript) in `web/`, plain flat design (no gradients, no decorative icons, no long intro text). Two views: Định giá (form → estimate, interval, factors, comparables) and Thị trường (ward table + weekly trend; the H3 heatmap waits for geocoding). The API contract lives in `web/src/api/types.ts`; endpoints: `POST /predict`, `GET /wards`, `GET /market/wards`, `GET /market/trends`, `GET /healthz`. Without `VITE_API_URL` the app uses synthetic mock data; the FastAPI endpoints connect later
-- **Ops dashboard:** Grafana or Metabase over Postgres for freshness, audits and live error
+- **Ops dashboard:** the web "Vận hành" tab over `GET /ops/summary` (decided 2026-12-14, no Postgres needed); Grafana or Metabase over Postgres only if it outgrows that
 - Rate limiting and `/predict` caching from the first public deploy
 
 ### Post-core extensions (from v1, unchanged in spirit)
