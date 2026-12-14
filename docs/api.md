@@ -171,6 +171,7 @@ The RAG advisor (`docs/rag.md`).
 ```
 
 Without a Gemini key (`GEMINI_API_KEY`) it runs in offline rule-based mode, answering from the loaded Silver data.
+If the model is overloaded or times out (about 20 s per request), it retries once with a fallback model, then answers offline for that request with a Vietnamese `notice`; it does not return 500 for those cases.
 
 ## Privacy
 

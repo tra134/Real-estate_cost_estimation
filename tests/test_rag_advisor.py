@@ -390,12 +390,74 @@ def test_other_api_errors_are_not_hidden() -> None:
     class Boom:
         def __init__(self) -> None:
             def generate(**_: Any) -> Any:
-                raise errors.ServerError(503, {"error": {"code": 503, "message": "overloaded"}})
+                raise errors.ClientError(400, {"error": {"code": 400, "message": "bad request"}})
 
             self.models = SimpleNamespace(generate_content=generate)
 
-    with pytest.raises(errors.ServerError):
+    with pytest.raises(errors.ClientError):
         advisor(Boom()).answer(ASK)
+
+
+def _api_error(code: int) -> Exception:
+    errors = pytest.importorskip("google.genai.errors")
+    cls = errors.ServerError if code >= 500 else errors.ClientError
+    return cls(code, {"error": {"code": code, "message": "x"}})  # type: ignore[no-any-return]
+
+
+class ScriptedClient:
+    """Per-model scripts: each item is an exception to raise or a reply to return."""
+
+    def __init__(self, scripts: dict[str, list[Any]]) -> None:
+        self.scripts = scripts
+        self.models_called: list[str] = []
+        self.models = SimpleNamespace(generate_content=self._generate)
+
+    def _generate(self, **kwargs: Any) -> Any:
+        self.models_called.append(kwargs["model"])
+        item = self.scripts[kwargs["model"]].pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+@pytest.mark.parametrize("code", [503, 429, 404, 500])
+def test_transient_primary_error_uses_fallback_model(code: int) -> None:
+    client = ScriptedClient({"big": [_api_error(code)], "small": [reply([text("ok")])]})
+    out = advisor(client, model="big", fallback_model="small").answer(ASK)
+    assert out.mode == "llm" and out.text == "ok"
+    assert client.models_called == ["big", "small"]
+
+
+def test_timeout_uses_fallback_model() -> None:
+    client = ScriptedClient({"big": [TimeoutError()], "small": [reply([text("ok")])]})
+    assert advisor(client, model="big", fallback_model="small").answer(ASK).mode == "llm"
+
+
+def test_both_models_down_answers_offline_and_next_call_retries() -> None:
+    client = ScriptedClient(
+        {"big": [_api_error(503), _api_error(503)], "small": [_api_error(503), reply([text("ok")])]}
+    )
+    adv = advisor(client, model="big", fallback_model="small")
+    out = adv.answer(ASK)
+    assert out.mode == "offline" and out.notice and "quá tải" in out.notice
+    assert adv.answer(ASK).mode == "llm"  # client was not disabled
+
+
+def test_same_primary_and_fallback_is_tried_once() -> None:
+    client = ScriptedClient({"big": [_api_error(503)]})
+    out = advisor(client, model="big", fallback_model="big").answer(ASK)
+    assert out.mode == "offline" and client.models_called == ["big"]
+
+
+def test_non_api_exception_still_raises() -> None:
+    client = ScriptedClient({"big": [KeyError("bug")], "small": []})
+    with pytest.raises(KeyError):
+        advisor(client, model="big", fallback_model="small").answer(ASK)
+
+
+def test_fallback_model_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DNPRICE_RAG_FALLBACK_MODEL", "gemini-x")
+    assert advisor(FakeClient([])).fallback_model == "gemini-x"
 
 
 # ---------------------------------------------------------------- query parser

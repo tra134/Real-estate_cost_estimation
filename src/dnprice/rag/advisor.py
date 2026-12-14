@@ -31,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 MODEL_ENV = "DNPRICE_RAG_MODEL"
+FALLBACK_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_MODEL_ENV = "DNPRICE_RAG_FALLBACK_MODEL"
+TIMEOUT_ENV = "DNPRICE_RAG_TIMEOUT_S"
+DEFAULT_TIMEOUT_S = 20.0  # per HTTP request; the SDK is told not to retry on its own
 THINKING_LEVEL = "LOW"  # keep chat cheap and quick; Gemini 3 models accept a thinking level
 
 MAX_ITERATIONS = 6
@@ -216,6 +220,19 @@ def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def _is_transient_failure(exc: BaseException) -> bool:
+    """True for a model that is overloaded, rate limited, gone or too slow (not a bug)."""
+    try:
+        import httpx
+        from google.genai import errors
+    except ImportError:
+        return False
+    if isinstance(exc, errors.APIError):
+        code = exc.code if isinstance(exc.code, int) else 0
+        return code >= 500 or code in (404, 408, 429)
+    return isinstance(exc, httpx.TransportError | TimeoutError)
+
+
 def _is_auth_failure(exc: BaseException) -> bool:
     """True when Gemini rejected the API key (missing, invalid or not allowed)."""
     try:
@@ -262,6 +279,24 @@ def validate_citations(text: str, allowed: Mapping[str, Any]) -> tuple[str, list
     return cleaned, cited, dropped
 
 
+BUSY_REASON = "Mô hình AI đang quá tải, đang trả lời ở chế độ ngoại tuyến"
+
+
+def _http_options() -> Any:
+    """Bounded HTTP time: one attempt per call, so a dead model fails in seconds, not minutes."""
+    from google.genai import types
+
+    try:
+        seconds = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+    except ValueError:
+        seconds = DEFAULT_TIMEOUT_S
+    if seconds <= 0:
+        seconds = DEFAULT_TIMEOUT_S
+    return types.HttpOptions(
+        timeout=int(seconds * 1000), retry_options=types.HttpRetryOptions(attempts=1)
+    )
+
+
 class Advisor:
     def __init__(
         self,
@@ -273,9 +308,11 @@ class Advisor:
         max_iterations: int = MAX_ITERATIONS,
         max_tokens: int = MAX_TOKENS,
         offline: bool = False,
+        fallback_model: str | None = None,
     ) -> None:
         self.retriever = retriever
         self.model = model or os.environ.get(MODEL_ENV) or DEFAULT_MODEL
+        self.fallback_model = fallback_model or os.environ.get(FALLBACK_MODEL_ENV) or FALLBACK_MODEL
         self.make_filters = make_filters or _default_make_filters
         self.max_iterations = max_iterations
         self.max_tokens = max_tokens
@@ -292,14 +329,25 @@ class Advisor:
         if client is None:
             return self._answer_offline(convo, self._offline_reason)
         try:
-            return self._answer_llm(client, convo)
+            try:
+                return self._answer_llm(client, convo, self.model)
+            except Exception as exc:
+                if not _is_transient_failure(exc):
+                    raise
+                logger.warning("model %s unavailable: %s", self.model, type(exc).__name__)
+                if not self.fallback_model or self.fallback_model == self.model:
+                    raise
+            return self._answer_llm(client, convo, self.fallback_model)
         except Exception as exc:
-            if not _is_auth_failure(exc):
-                raise
-            self._client = None
-            self._offline_reason = "Khóa API Gemini không hợp lệ"
-            logger.warning("advisor falling back to offline mode: %s", type(exc).__name__)
-            return self._answer_offline(convo, self._offline_reason)
+            if _is_auth_failure(exc):
+                self._client = None
+                self._offline_reason = "Khóa API Gemini không hợp lệ"
+                logger.warning("advisor falling back to offline mode: %s", type(exc).__name__)
+                return self._answer_offline(convo, self._offline_reason)
+            if _is_transient_failure(exc):  # this request only: the next one tries the LLM again
+                logger.warning("advisor answering offline for one request: %s", type(exc).__name__)
+                return self._answer_offline(convo, BUSY_REASON)
+            raise
 
     # --------------------------------------------------------------- llm mode
 
@@ -311,14 +359,14 @@ class Advisor:
 
                 # The key comes from the environment (GEMINI_API_KEY or GOOGLE_API_KEY).
                 # Nothing is hardcoded here. With no key, Client() raises ValueError.
-                self._client = genai.Client()
+                self._client = genai.Client(http_options=_http_options())
             except ImportError:
                 self._offline_reason = "Chưa cài thư viện google-genai (uv sync --extra rag)"
             except Exception as exc:  # no key or a bad configuration
                 self._offline_reason = f"Chưa có khóa API Gemini ({type(exc).__name__})"
         return self._client
 
-    def _config(self) -> dict[str, Any]:
+    def _config(self, model: str) -> dict[str, Any]:
         config: dict[str, Any] = {
             "system_instruction": SYSTEM_PROMPT,
             "tools": [{"function_declarations": FUNCTION_DECLARATIONS}],
@@ -326,20 +374,20 @@ class Advisor:
             "automatic_function_calling": {"disable": True},
             "max_output_tokens": self.max_tokens,
         }
-        if not self.model.startswith("gemini-2"):  # 2.x models take a budget, not a level
+        if not model.startswith("gemini-2"):  # 2.x models take a budget, not a level
             config["thinking_config"] = {"thinking_level": THINKING_LEVEL}
         return config
 
-    def _request(self, client: Any, contents: list[Any]) -> Any:
+    def _request(self, client: Any, contents: list[Any], model: str) -> Any:
         return client.models.generate_content(
-            model=self.model, contents=list(contents), config=self._config()
+            model=model, contents=list(contents), config=self._config(model)
         )
 
-    def _answer_llm(self, client: Any, history: list[dict[str, Any]]) -> AdvisorAnswer:
+    def _answer_llm(self, client: Any, history: list[dict[str, Any]], model: str) -> AdvisorAnswer:
         contents: list[Any] = [_to_content(m) for m in history]
         seen: dict[str, dict[str, Any]] = {}
         usage: dict[str, int] = {}
-        model_used = self.model
+        model_used = model
 
         def finish(text: str, stop: str | None) -> AdvisorAnswer:
             cleaned, cited, dropped = validate_citations(text, seen)
@@ -355,7 +403,7 @@ class Advisor:
             )
 
         for _ in range(self.max_iterations):
-            response = self._request(client, contents)
+            response = self._request(client, contents, model)
             _add_usage(usage, getattr(response, "usage_metadata", None))
             model_used = str(getattr(response, "model_version", None) or model_used)
 
