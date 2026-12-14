@@ -56,12 +56,16 @@ With no SDK (`google-genai` not installed) or no API key, `answer()` still works
 
 Then it calls `search_listings` (top 5) and fills a fixed Vietnamese template. If nothing is found it says so. If the question has no filter at all it asks for budget, area and type instead of searching blindly. This is a fallback, not a smaller version of the LLM mode: no "near the sea" reasoning, only keyword text.
 
-Key detection: `genai.Client()` raises `ValueError` when neither `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is set, and the advisor goes offline. A key the API rejects (HTTP 401/403, or 400 "API key not valid") also switches it offline for the rest of its life. Other API errors (overload, quota) are raised, not hidden.
+Key detection: `genai.Client()` raises `ValueError` when neither `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is set, and the advisor goes offline. A key the API rejects (HTTP 401/403, or 400 "API key not valid") also switches it offline for the rest of its life.
+
+Overload and outages do not disable the client. A transient error (HTTP 5xx, 429 rate limit, 404 model gone, 408, a timeout or a connection error) on the main model makes the advisor retry the same answer once with the fallback model. If that fails too, that one request is answered in offline mode with the notice "Mô hình AI đang quá tải, đang trả lời ở chế độ ngoại tuyến", and the next request tries the LLM again. `AdvisorAnswer.model` is the model that really answered. Other API errors (for example a 400 bad request) and programming errors are raised, not hidden.
 
 ## Model and cost
 
 - Provider: Google Gemini through the `google-genai` SDK (switched from Claude on 2026-11-30 at the owner's request).
 - Default model `gemini-3.8-flash` (stable since September 2026 per the Gemini API docs), override with env `DNPRICE_RAG_MODEL` or `Advisor(model=...)`. Check the current model list and price page before budgeting.
+- Fallback model `gemini-3.5-flash-lite` (env `DNPRICE_RAG_FALLBACK_MODEL`, or `Advisor(fallback_model=...)`; empty or equal to the main model means no fallback). In a live test `gemini-3.8-flash` and `3.7-flash` answered 503 (high demand), the lite model answered in about 4 s, and `gemini-2.5-flash` was 404 for new users.
+- Time limit: each HTTP request times out after `DNPRICE_RAG_TIMEOUT_S` seconds (default 20) and the SDK is set to one attempt (no hidden retries), so a failing model costs at most about 20 s before the fallback.
 - `thinking_config={"thinking_level": "LOW"}` keeps chat answers quick and cheap. It is left out for `gemini-2*` models, which take a thinking budget instead.
 - A question usually takes 2 to 4 model calls (search, maybe stats, answer). Each tool result is small: at most 10 rows, strings cut to 600 characters. `usage` sums `input_tokens`, `output_tokens`, `thinking_tokens` and `cache_read_input_tokens` (Gemini's implicit cache) over the calls.
 - A blocked prompt or a blocked answer (`SAFETY`, `PROHIBITED_CONTENT`, `RECITATION`, ...) becomes a short polite refusal and no function call from that turn runs. If the answer is cut by `MAX_TOKENS`, it says so. A `MALFORMED_FUNCTION_CALL` is retried within the round limit.
@@ -78,6 +82,8 @@ Key detection: `genai.Client()` raises `ValueError` when neither `GEMINI_API_KEY
 uv sync --extra rag                 # installs google-genai; a plain `uv sync` does not
 export GEMINI_API_KEY=...           # from https://aistudio.google.com/apikey
 export DNPRICE_RAG_MODEL=gemini-3.8-flash  # optional
+export DNPRICE_RAG_FALLBACK_MODEL=gemini-3.5-flash-lite  # optional
+export DNPRICE_RAG_TIMEOUT_S=20            # optional, seconds per request
 ```
 
 ```python
@@ -90,4 +96,4 @@ answer = advisor.answer(
 print(answer.mode, answer.text, answer.listing_ids, answer.dropped_citations)
 ```
 
-`Advisor(retriever, offline=True)` forces offline mode (useful in tests and demos). Tests use a fake retriever and a fake client, so no key and no network: `uv run pytest tests/test_rag_advisor.py`. The offline and parser tests run in the default CI; the tests that need the SDK (rejected key, server error) skip without it.
+`Advisor(retriever, offline=True)` forces offline mode (useful in tests and demos). Tests use a fake retriever and a fake client, so no key and no network: `uv run pytest tests/test_rag_advisor.py`. The offline and parser tests run in the default CI; the tests that need the SDK (rejected key, API errors, fallback) skip without it.
