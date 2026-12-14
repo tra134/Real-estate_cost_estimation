@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DAG_FILES = sorted((ROOT / "dags").glob("*.py"))
 DN_CALL = re.compile(r"(?<![\w-])dn ([a-z][a-z-]*)")
 DATED = {"audit-pii", "silver", "score", "monitor"}  # crawl takes today's date itself
-# Subcommands another branch is adding; accepted until they land, then checked like the rest.
-PENDING = {"monitor", "gate", "promote"}
+# Subcommands that may be referenced before they exist (none at the moment).
+PENDING: set[str] = set()
 
 
 def _tree(path: Path) -> ast.Module:
@@ -23,7 +23,9 @@ def _tree(path: Path) -> ast.Module:
 
 def _cli_subcommands() -> set[str]:
     names: set[str] = set()
-    for node in ast.walk(_tree(ROOT / "src" / "dnprice" / "cli.py")):
+    # The model commands (gate, promote, ...) are registered from lifecycle/modelcli.py.
+    trees = [_tree(ROOT / "src" / "dnprice" / f) for f in ("cli.py", "lifecycle/modelcli.py")]
+    for node in (n for tree in trees for n in ast.walk(tree)):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -72,9 +74,16 @@ def test_dag_files_exist() -> None:
 
 
 def test_cli_subcommands_found() -> None:
-    assert {"crawl", "audit-pii", "silver", "gold-export", "score", "backtest-report"} <= (
-        _cli_subcommands()
-    )
+    assert {
+        "crawl",
+        "audit-pii",
+        "silver",
+        "gold-export",
+        "score",
+        "backtest-report",
+        "monitor",
+        "gate",
+    } <= (_cli_subcommands())
 
 
 @pytest.mark.parametrize("path", DAG_FILES, ids=lambda p: p.name)

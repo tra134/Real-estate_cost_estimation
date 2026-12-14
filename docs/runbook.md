@@ -58,3 +58,14 @@ Differences from the timer script to know about: DAGs do not catch up (a crawl c
 `make loop DS=2026-12-14` (or `infra/daily/run-loop.sh 2026-12-14`; default date is today, UTC) runs crawl, audit-pii, silver, gold-export, score, backtest-report and monitor in order and stops at the first failing step, so a PII hit never reaches Silver. `make loop DS=... SKIP_CRAWL=1` reuses the Bronze already on disk (no network). `dn crawl` labels Bronze with today's date, so a real crawl only fits `DS` = today. `monitor` is skipped while that subcommand does not exist.
 
 The systemd script (`daily-crawl.sh`) runs the same steps after Silver. Status rules: a failed `score` makes the run status 1 (a missing day breaks the live-backtest series); a failed `backtest-report` or `monitor` is only logged.
+
+## Reading the monitor report
+
+`dn monitor [--ds D] [--strict] [--max-mdape 0.30]` (plan 7.3) writes `data/monitor/dt=<ds>.json`, prints a summary, and shows the same data in the web "Vận hành" tab (`GET /ops/summary`). Run it after `dn score`.
+
+- `gate`: where the limit came from. `registry` means the champion in `data/models/registry.json` (its `meta.json` `mdape`, `ppe20`, `coverage90`); the MdAPE alert limit is that value plus 15%. `fallback` means no registry, and `--max-mdape` is the limit itself.
+- `live.rolling_7d`: MdAPE, PPE10 and PPE20 pooled over the last 7 days of live listings (backlog excluded). Fewer than `--min-n` (default 20) listings gives an `insufficient_data` info alert and no judgement.
+- `live.coverage_28d`: share of live listings whose asking price fell inside the predicted interval. `null` while score rows carry no interval bounds (the baseline writes none).
+- `alerts` severities: `retrain` (7-day MdAPE over the limit, or PPE20 more than 15% under the gate) also writes `data/monitor/retrain_requested` (contains the date; the retrain job deletes it); `warning` (coverage outside 85-95%) needs a recalibration, not a retrain; `info` is a note.
+- `crawl`: the `dn crawl-health` result for the last 7 days (ok, failed, incomplete, missed).
+- Exit code is 0 unless `--strict` is given and a warning or retrain alert fired.

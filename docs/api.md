@@ -51,6 +51,30 @@ Used by the `Dockerfile` and `fly.toml` (see `docs/deploy.md`):
 {"status": "ok"}
 ```
 
+### `GET /ops/summary`
+
+Read-only data for the web "Vận hành" view. Paths come from env vars, with defaults under `data/`: `DNPRICE_SCORES` (`data/scores`), `DNPRICE_MONITOR` (`data/monitor`), `DNPRICE_MODELS_DIR` (`data/models`, same as the `dn` model commands), `DNPRICE_LOGS` (`data/logs`), `DNPRICE_BRONZE` (`data/bronze`); Silver is the one `dn serve` loaded. Everything is optional: missing folders give empty values, not errors. Error fields are fractions (0.22 = 22%).
+
+```json
+{
+  "generated_at": "2026-12-10T21:30:00+00:00",
+  "crawl": {"new_last_7": 24, "warnings": [], "latest_problem": false,
+            "days": [{"ds": "2026-12-10", "state": "ok|failed|incomplete|missed|running|pending",
+                      "status": 0, "new": 4, "bronze_missing": [],
+                      "sources": {"mogi": {"discovered": 40, "new": 2, "fetched": 20}}}]},
+  "live_error": [{"ds": "2026-12-10",
+                  "daily": {"n": 8, "mdape": 0.21, "ppe10": 0.3, "ppe20": 0.55},
+                  "rolling": {"n": 45, "mdape": 0.22, "ppe10": 0.3, "ppe20": 0.55}}],
+  "monitor": {"ds": "2026-12-10", "retrain_requested": false,
+              "alerts": [{"rule": "coverage_out_of_range", "severity": "info|warning|retrain", "message": "..."}]},
+  "champion": {"version": "v7", "mdape": 0.18, "ppe20": 0.6, "coverage90": 0.9},
+  "silver": {"rows": {"listings_current": 871, "listing_versions": 1020, "property_clusters": 871},
+             "last_build_ds": "2026-12-09", "last_built_at": "2026-12-09T14:05:00+00:00"}
+}
+```
+
+`live_error` has one row per day for the last 30 days ending at the latest score partition (`daily` is null on a day with no live listings; `rolling` pools the trailing 7 days). `monitor` is the newest `dt=*.json` written by `dn monitor`, or null. `champion` is null without a registry (`registry.json` with a `champion` version and `<version>/meta.json`).
+
 ### `GET /wards`
 
 Wards present in Silver.

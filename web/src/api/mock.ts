@@ -10,6 +10,9 @@ import type {
   Comparable,
   MarketTrendQuery,
   MarketTrendResponse,
+  CrawlDay,
+  LiveErrorDay,
+  OpsSummary,
   OtherSource,
   PricePoint,
   PredictRequest,
@@ -406,6 +409,56 @@ function listingDetail(id: string): ListingDetail {
   };
 }
 
+function opsSummary(): OpsSummary {
+  const end = Date.UTC(2026, 11, 10);
+  const iso = (offset: number) => new Date(end - offset * 86400000).toISOString().slice(0, 10);
+  const errors = Array.from({ length: 30 }, (_, i) => {
+    const wobble = Math.sin(i * 1.3) * 0.04 + (i > 22 ? (i - 22) * 0.012 : 0);
+    return 0.2 + wobble;
+  });
+  const live_error: LiveErrorDay[] = errors.map((m, i) => {
+    const window = errors.slice(Math.max(0, i - 6), i + 1);
+    const rolling = window.reduce((a, b) => a + b, 0) / window.length;
+    const missing = i % 11 === 5;
+    return {
+      ds: iso(29 - i),
+      daily: missing ? null : { n: 6 + (i % 5), mdape: m, ppe10: 0.3, ppe20: 0.55 - (m - 0.2) },
+      rolling: { n: 45, mdape: rolling, ppe10: 0.3, ppe20: 0.55 - (rolling - 0.2) },
+    };
+  });
+  const states: CrawlDay["state"][] = ["ok", "ok", "failed", "ok", "incomplete", "ok", "ok"];
+  const days: CrawlDay[] = states.map((state, i) => ({
+    ds: iso(6 - i),
+    state,
+    status: state === "failed" ? 1 : state === "ok" ? 0 : null,
+    new: state === "ok" ? 4 + i : 0,
+    bronze_missing: [],
+    sources: state === "ok" ? ({ mogi: { discovered: 40, new: 2, fetched: 20 }, muaban: { discovered: 90, new: 2 + i, fetched: 600 } } as CrawlDay["sources"]) : {},
+  }));
+  return {
+    generated_at: `${iso(0)}T21:30:00+00:00`,
+    crawl: { new_last_7: days.reduce((a, d) => a + d.new, 0), warnings: [], latest_problem: false, days },
+    live_error,
+    monitor: {
+      ds: iso(0),
+      retrain_requested: false,
+      alerts: [
+        {
+          rule: "coverage_out_of_range",
+          severity: "warning",
+          message: "Độ phủ khoảng tin cậy 28 ngày 79,0% nằm ngoài 85%-95%: cần hiệu chỉnh lại.",
+        },
+      ],
+    },
+    champion: { version: "2026-12-01-ridge", mdape: 0.2, ppe20: 0.55, coverage90: 0.9 },
+    silver: {
+      rows: { listings_current: 871, listing_versions: 1020, property_clusters: 871 },
+      last_build_ds: iso(0),
+      last_built_at: `${iso(0)}T14:05:00+00:00`,
+    },
+  };
+}
+
 export const mockApi: Api = {
   async marketTrend(q) {
     await wait();
@@ -435,6 +488,10 @@ export const mockApi: Api = {
   async marketWards() {
     await wait();
     return marketWards();
+  },
+  async opsSummary() {
+    await wait();
+    return opsSummary();
   },
   async marketTrends() {
     await wait();

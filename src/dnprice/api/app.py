@@ -29,6 +29,7 @@ from dnprice.api.limits import (
     TokenBucketLimiter,
     env_int,
 )
+from dnprice.api.ops import OpsPaths, ops_summary
 from dnprice.api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -146,6 +147,7 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
         openapi_url=None if public else "/openapi.json",
     )
     app.state.dn = state
+    ops_paths = OpsPaths.from_env(root)
 
     # Added before CORS so CORS is outermost and 429 responses still carry CORS headers.
     app.add_middleware(
@@ -176,6 +178,10 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
             "silver": str(s.silver_root),
             "loaded_at": s.loaded_at,
         }
+
+    @app.get("/ops/summary")
+    def ops_summary_route() -> dict[str, Any]:
+        return ops_summary(ops_paths)
 
     @app.get("/wards")
     def wards(request: Request) -> list[str]:

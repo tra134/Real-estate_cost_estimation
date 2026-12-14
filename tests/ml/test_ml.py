@@ -96,7 +96,12 @@ def test_main_writes_report(tmp_path: Path) -> None:
     report = json.loads((out / "report.json").read_text())
     assert report["synthetic"] is True
     assert report["split"] in {"walk_forward", "grouped_kfold"}
-    assert set(report["models"]) == {"global_median", "ward_type_median", "ridge_hedonic"}
+    assert set(report["models"]) == {
+        "global_median",
+        "ward_type_median",
+        "ridge_hedonic",
+        "gbm_l1",
+    }
     assert (out / "ridge_hedonic.joblib").exists()
 
 
