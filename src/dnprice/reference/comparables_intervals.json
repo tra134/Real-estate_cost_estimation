@@ -2,31 +2,31 @@
   "level": 0.8,
   "model_version": "comparables-knn-v1",
   "method": "empirical ask/pred quantiles from the out-of-time backtest (ml/oot_eval.py)",
-  "built_at": "2026-12-14T10:12:50+00:00",
+  "built_at": "2026-12-14T11:19:50+00:00",
   "days": [
     "2026-11-22",
-    "2026-12-11"
+    "2026-12-14"
   ],
   "types": {
     "apartment": {
-      "low": 0.5188,
-      "high": 1.2423,
-      "n": 153
+      "low": 0.5271,
+      "high": 1.2852,
+      "n": 189
     },
     "house": {
-      "low": 0.5928,
-      "high": 1.4615,
-      "n": 146
+      "low": 0.4921,
+      "high": 1.5677,
+      "n": 242
     },
     "land": {
-      "low": 0.4328,
-      "high": 2.1017,
-      "n": 58
+      "low": 0.4712,
+      "high": 2.2,
+      "n": 111
     }
   },
   "_all": {
-    "low": 0.5259,
-    "high": 1.4163,
-    "n": 357
+    "low": 0.5168,
+    "high": 1.5328,
+    "n": 542
   }
 }
