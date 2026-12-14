@@ -8,6 +8,7 @@ import { getParam } from "./urlState";
 import PredictPage from "./pages/PredictPage";
 import MarketPage from "./pages/MarketPage";
 import ListingsPage from "./pages/ListingsPage";
+import OpsPage from "./pages/OpsPage";
 import { useTheme } from "./theme";
 import "./App.css";
 
@@ -27,7 +28,15 @@ export default function App() {
         </p>
       )}
       <main id="main" className="app" tabIndex={-1}>
-        {tab === "predict" ? <PredictPage /> : tab === "market" ? <MarketPage /> : <ListingsPage />}
+        {tab === "predict" ? (
+          <PredictPage />
+        ) : tab === "market" ? (
+          <MarketPage />
+        ) : tab === "ops" ? (
+          <OpsPage />
+        ) : (
+          <ListingsPage />
+        )}
       </main>
       <footer className="site-footer">
         <p className="small muted">

@@ -1,0 +1,6 @@
+.live-chart { width: 100%; height: auto; display: block; }
+.lc-grid { stroke: var(--border); stroke-width: 1; }
+.lc-label { fill: var(--muted); font-size: 11px; }
+.lc-line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; }
+.lc-point { fill: var(--surface); stroke: var(--primary); stroke-width: 1.5; }
+.lc-limit { stroke: var(--up); stroke-width: 1.5; stroke-dasharray: 5 4; }

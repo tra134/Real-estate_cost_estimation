@@ -3,12 +3,13 @@ import type { Theme } from "../theme";
 import { LogoIcon, MenuIcon, MoonIcon, SunIcon } from "./icons";
 import "./Header.css";
 
-export type Tab = "predict" | "market" | "listings";
+export type Tab = "predict" | "market" | "listings" | "ops";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "predict", label: "Định giá" },
   { id: "market", label: "Thị trường" },
   { id: "listings", label: "Tin rao mới" },
+  { id: "ops", label: "Vận hành" },
 ];
 
 interface Props {

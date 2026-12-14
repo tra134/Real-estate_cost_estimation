@@ -191,7 +191,51 @@ export interface ListingDetail extends Listing {
   other_sources: OtherSource[];
 }
 
+export interface LiveMetrics {
+  n: number;
+  mdape: number; // fraction: 0.22 = 22 %
+  ppe10: number;
+  ppe20: number;
+}
+
+export interface LiveErrorDay {
+  ds: string;
+  daily: LiveMetrics | null; // null: no live listings scored that day
+  rolling: LiveMetrics | null; // trailing 7 days, pooled
+}
+
+export type CrawlState = "ok" | "failed" | "incomplete" | "missed" | "running" | "pending";
+
+export interface CrawlDay {
+  ds: string;
+  state: CrawlState;
+  status: number | null;
+  new: number;
+  bronze_missing: string[];
+  sources: Record<string, { discovered: number; new: number; fetched: number }>;
+}
+
+export interface OpsAlert {
+  rule: string;
+  severity: "info" | "warning" | "retrain";
+  message: string;
+}
+
+export interface OpsSummary {
+  generated_at: string;
+  crawl: { new_last_7: number; warnings: string[]; latest_problem: boolean; days: CrawlDay[] };
+  live_error: LiveErrorDay[];
+  monitor: { ds: string; alerts: OpsAlert[]; retrain_requested: boolean } | null;
+  champion: { version: string; mdape: number | null; ppe20: number | null; coverage90: number | null } | null;
+  silver: {
+    rows: Record<string, number | null>;
+    last_build_ds: string | null;
+    last_built_at: string | null;
+  };
+}
+
 export interface Api {
+  opsSummary(): Promise<OpsSummary>;
   marketTrend(q: MarketTrendQuery): Promise<MarketTrendResponse>;
   listing(id: string): Promise<ListingDetail>;
   listings(q: ListingsQuery): Promise<ListingsResponse>;
