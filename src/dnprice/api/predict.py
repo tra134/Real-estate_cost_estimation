@@ -6,10 +6,18 @@ and floors), take their similarity-weighted median price per m2 and multiply by 
 In a leave-one-out backtest (experiment #005) this beat the ward x type median for every
 property type. A few small hand-set heuristic adjustments follow; they are transparent rules
 of thumb, not learned coefficients, and should be replaced once a model is promoted.
+
+The 80% range comes from `reference/comparables_intervals.json` when it exists and matches
+MODEL_VERSION: per property type, the 10th and 90th percentiles of ask / estimate measured in
+the out-of-time backtest (`ml/oot_eval.py`, experiment #006), so the range is as wide as this
+estimator's real errors on new listings. Without it, the range is the comparable pool's spread.
 """
 
+import json
 import math
 import statistics
+from functools import lru_cache
+from importlib import resources
 from typing import Any
 
 from dnprice.lifecycle.champion import load_champion
@@ -42,6 +50,27 @@ class UnknownWardError(ValueError):
 
 class NoComparablesError(ValueError):
     """Silver holds no listing to compare with."""
+
+
+@lru_cache(maxsize=1)
+def interval_calibration() -> dict[str, Any] | None:
+    """The range calibration shipped in the package, or None if absent or for another model."""
+    path = resources.files("dnprice") / "reference" / "comparables_intervals.json"
+    try:
+        cal: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return cal if cal.get("model_version") == MODEL_VERSION else None
+
+
+def _calibrated_band(ptype: str) -> tuple[float, float] | None:
+    cal = interval_calibration()
+    if cal is None:
+        return None
+    entry = cal.get("types", {}).get(ptype) or cal.get("_all")
+    if not entry:
+        return None
+    return float(entry["low"]), float(entry["high"])
 
 
 def _quantile(values: list[float], q: float) -> float:
@@ -183,7 +212,11 @@ def predict(
     total_pct = sum(p for _, p in pcts)
     ratio = 1.0 + total_pct
     price = _round(base * ratio)
-    if enough:
+    band = _calibrated_band(ptype)
+    if enough and band is not None:
+        # Measured out-of-time errors of this estimator for this type (experiment #006).
+        low, high = _round(price * band[0]), _round(price * band[1])
+    elif enough:
         # The spread of the wider comparable pool, re-centred on the neighbours' estimate.
         low = _round(base * ratio * _quantile(ppm, 0.1) / median_ppm)
         high = _round(base * ratio * _quantile(ppm, 0.9) / median_ppm)

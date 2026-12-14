@@ -156,7 +156,7 @@ Request:
 {"property_type": "house", "ward_new": "Hải Châu", "area_m2": 80, "road_width_m": 5, "floors": 3, "legal_status": "so_hong"}
 ```
 
-Response (shape abridged; header `X-Cache: hit|miss`): the estimate, an 80% range, the model name `comparables-knn-v1`, the 5 most similar comparables (each with `price_per_m2_vnd` and a `similarity` from 0 to 1), and `comparable_level` / `comparable_count` / `neighbour_count`.
+Response (shape abridged; header `X-Cache: hit|miss`): the estimate, an 80% range (calibrated on out-of-time errors per property type, experiment #006), the model name `comparables-knn-v1`, the 5 most similar comparables (each with `price_per_m2_vnd` and a `similarity` from 0 to 1), and `comparable_level` / `comparable_count` / `neighbour_count`.
 
 Errors (never cached): `422` with a Vietnamese `detail` for an invalid body or a ward not in Silver (`"Không tìm thấy phường: ..."`), and `404` (`"Chưa có tin rao so sánh để định giá."`) when Silver holds no listings to compare with.
 

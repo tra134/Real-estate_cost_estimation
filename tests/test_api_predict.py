@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from dnprice.api import predict as predict_mod
 from dnprice.api.predict import MODEL_VERSION, predict
 from dnprice.jsonl import write_jsonl_gz
 from dnprice.rag.search import Retriever
@@ -43,6 +44,33 @@ def _hc_rows(n: int = 10, **kw: Any) -> list[dict[str, Any]]:
 
 
 REQ: dict[str, Any] = {"property_type": "house", "ward_new": "hai chau", "area_m2": 100.0}
+_SHIPPED_CALIBRATION = predict_mod.interval_calibration
+
+
+@pytest.fixture(autouse=True)
+def _no_calibration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests check the pool-spread range; the shipped calibration is tested on its own."""
+    monkeypatch.setattr(predict_mod, "interval_calibration", lambda: None)
+
+
+def test_calibrated_range(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cal = {"types": {"house": {"low": 0.7, "high": 1.5}}, "_all": {"low": 0.5, "high": 2.0}}
+    monkeypatch.setattr(predict_mod, "interval_calibration", lambda: cal)
+    out = predict(REQ, _retriever(tmp_path, _hc_rows(11)), [])
+    assert out["price_vnd"] == 14e9
+    assert out["interval_low_vnd"] == pytest.approx(14e9 * 0.7, abs=1e7)
+    assert out["interval_high_vnd"] == pytest.approx(14e9 * 1.5, abs=1e7)
+    # Too few comparables: the wide fallback band still applies.
+    small = predict(REQ, _retriever(tmp_path / "s", _hc_rows(3)), [])
+    assert small["interval_low_vnd"] == pytest.approx(11e9 * 0.6, abs=1e7)
+
+
+def test_shipped_calibration_matches_model() -> None:
+    _SHIPPED_CALIBRATION.cache_clear()
+    cal = _SHIPPED_CALIBRATION()
+    assert cal is not None and cal["level"] == 0.8
+    for entry in [*cal["types"].values(), cal["_all"]]:
+        assert 0 < entry["low"] < 1 < entry["high"]
 
 
 def test_neighbours_and_interval(tmp_path: Path) -> None:
