@@ -29,8 +29,8 @@ dev = [
     "pytest>=8",
     "ruff>=0.5",
 ]
-# Training only. Installed in Colab and the ml-smoke CI job, never by a plain `uv sync`,
-# because the laptop (the crawl server) is short on CPU and disk.
+# Training only, never installed by a plain `uv sync`. Colab, the ml-smoke CI job, and the laptop
+# while the data is small (`uv sync --group ml`, owner OK 2026-12-14; a fit takes seconds).
 ml = [
     "numpy>=1.26",
     "pandas>=2.2",

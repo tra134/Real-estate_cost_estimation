@@ -12,7 +12,7 @@
 
 **For any agent picking up this work.** Last updated 2026-12-14. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
-**The owner's current goal is to finish the codebase first.** Since 2026-11-22 the daily crawl (21:00) and the nightly Drive backup (23:30) run on `systemd` user timers (`docs/later.md`). Do not set up accounts unless the owner asks. Training runs in Google Colab, not on the laptop (§3.5).
+**The owner's current goal is to finish the codebase first.** Since 2026-11-22 the daily crawl (21:00) and the nightly Drive backup (23:30) run on `systemd` user timers (`docs/later.md`). Do not set up accounts unless the owner asks. Training runs in Google Colab, or on the laptop while the data is small (owner, 2026-12-14: a fit takes seconds and under 1 GB RAM; §3.5).
 
 ### Done
 
@@ -57,10 +57,12 @@
 - Monitoring and ops dashboard (2026-12-14, PR #53): `dn monitor` (§7.3: 7-day MdAPE/PPE20, 28-day coverage, retrain flag `data/monitor/retrain_requested`, crawl health), `GET /ops/summary` and the web "Vận hành" tab with live error per day. This replaces Grafana/Metabase in §8 for now (no Postgres needed)
 - Whole loop scheduled (2026-12-14, PR #54): the daily script runs score, backtest-report and monitor after Silver; DAGs `gold_daily`, `score_daily`, `train_weekly` (skips under 200 new listings unless a retrain is requested; never promotes); `make loop DS=... [SKIP_CRAWL=1]`. **Phase 2 exit check (2026-12-14):** `make loop DS=2026-12-11 SKIP_CRAWL=1` ran audit → Silver → Gold → score → backtest → monitor on a real day; on 2026-12-13 the volume audit correctly halted publish (4 Muaban records). Live backtest backfilled for all Silver days: 7-day MdAPE 28.4% on 116 listings, rolling 28-day 37.0% (provisional)
 
+- Demo live on Render (2026-12-14, PR #57): free web service from a private GHCR image, https://dnprice-demo-latest.onrender.com. Deep Mogi crawl the same day: Silver 876 → 1181 listings. Range recalibrated on 542 out-of-time rows; first GBM on real data failed the gate (`docs/experiments.md` #007)
+
 ### Do next, in order
 
 1. Keep the daily crawl healthy: 2026-12-09 missed, 12-10 and 12-12 had no network at 21:00 (DNS failure), 12-13 Mogi failed on SSL and Silver failed because the disk was full (now 34 GB free; Docker images use ~16 GB, 8 GB reclaimable). Check `dn crawl-health` and the "Vận hành" tab daily
-2. In Colab: re-export Gold, run `python -m dnprice.ml.fit` on the real data and the baselines (experiments #003/#004 as one-change runs, record in `docs/experiments.md`). Copy the version dir to `data/models/`, run `dn gate`; first promotions need `dn promote --approve`
+2. Retrain after a few more weeks of crawl (`python -m dnprice.ml.fit` on the laptop or in Colab, then `dn gate`; first promotions need `dn promote --approve`). First run 2026-12-14 (#007): the GBM failed the gate and lost to comparables (0.345 vs 0.330). Make `dn gate` also compare against the comparables estimator, since that is what `/predict` serves
 3. Make `dn score` also write the champion's interval bounds and the challenger's predictions, so the monitor's coverage and the shadow check (§7.1) use live data (both are stubs now)
 4. Try the advisor's LLM mode with a key, checked against the golden questions
 5. In Colab, cut Da Nang from the Vietnam OSM extract with `osmium`, run `dn build-street-table` and `dn geo-match`; install `h3`; add the scope-polygon audit once ward polygons exist
@@ -210,7 +212,7 @@ Measured on 2026-11-09: 20 CPU threads, 15 GB RAM, **9.2 GB free disk (94% full)
 - **Phase 2 onward:** start the compose stack only when needed. It should fit in RAM, but close heavy apps while training
 - **Coverage:** keep the laptop on during the scheduled hour when possible. Record every missed day in the daily summary, and judge freshness in days covered, not perfection
 - **Backup is mandatory:** one disk failure would lose irreplaceable history. Chosen: Google Drive. `infra/backup/backup-to-drive.sh` puts everything under one folder, `gdrive:dnprice/data/` (Bronze copied and never deleted, Silver/Gold/logs mirrored, SQLite as consistent snapshots), run nightly by `dnprice-backup.timer` (enabled 2026-11-22). One restore tested: 368 files identical
-- **Training runs in Google Colab** to spare the laptop (`notebooks/train_colab.ipynb`). ML libraries are the optional `ml` dependency group and are not installed by a plain `uv sync`. Data reaches Colab through Google Drive, never GitHub
+- **Training runs in Google Colab** to spare the laptop, or on the laptop while the data is small (owner, 2026-12-14) (`notebooks/train_colab.ipynb`). ML libraries are the optional `ml` dependency group and are not installed by a plain `uv sync`. Data reaches Colab through Google Drive, never GitHub
 - **Oracle Always Free:** not recommended for a first project. Its limits were reportedly halved in 2026, idle instances can be reclaimed, and capacity is often unavailable
 - **When to move:** only when a public demo must stay online, or the laptop misses too many days. A small paid VPS or a free demo host can then run the thin UI
 

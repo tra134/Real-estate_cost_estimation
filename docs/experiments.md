@@ -124,3 +124,38 @@ out of time (vs 3.5 leave-one-out), best for houses, level with the baseline for
 Errors are against asking prices, which are themselves noisy. Re-run `--check-split` once
 land has more history, and recalibrate after big data changes (such as the deep Mogi crawl of
 2026-12-14).
+
+## 007: deep Mogi crawl, recalibrated /predict range, first GBM on real data (2026-12-14), PROVISIONAL
+
+- **Data:** a one-off deep Mogi crawl on 2026-12-14 (all 32 Da Nang list pages, about 480
+  listings) took Silver from 876 to 1181 listings. Those ~300 extra listings are old ads seen
+  for the first time today, not new supply.
+- **Out-of-time check of /predict** (`dnprice.ml.oot_eval`, same method as #006), 542 targets:
+
+| Targets | n | MdAPE comparables | MdAPE ward × type | 80% range coverage (old bands) |
+|---|---|---|---|---|
+| Daily new listings, 2026-11-22 to 12-13 | 357 | **0.231** | 0.274 | 79% |
+| Deep-crawl batch, 2026-12-14 | 185 | 0.341 | — | 69% (house 60%, land 81%) |
+| All | 542 | 0.260 | 0.306 | 80% after recalibration |
+
+  Old listings from deep pages are harder to price (likely stale, overpriced ads), and the old
+  bands were too narrow for them. **Change:** the range bands were recalibrated on all 542 rows
+  (`--write`): house 0.49–1.57, apartment 0.53–1.29, land 0.47–2.20 × the estimate. Slightly
+  wider, honest on both groups.
+- **First GBM challenger on real data** (`python -m dnprice.ml.fit`, HistGradientBoosting, run
+  on the laptop in 4.4 s): windows train/cal/gate 819/70/263; the gate window (2026-12-08 to
+  12-14) is mostly the deep-crawl batch.
+
+| Gate window, 245 rows matched | All | Apartment (46) | House (110) | Land (80) |
+|---|---|---|---|---|
+| GBM challenger | 0.345 | 0.274 | **0.331** | 0.442 |
+| **Nearest comparables (served)** | **0.330** | **0.196** | 0.362 | 0.349 |
+| Ward × type median | 0.376 | 0.287 | 0.453 | **0.294** |
+
+  `dn gate` (vs the baseline, the only registered reference): **FAIL** on the land slice
+  guardrail (+53% worse); MdAPE +9.2% vs baseline, bootstrap CI excludes 0, 90% coverage 89.7%.
+- **Reading:** the GBM does not beat the comparables estimator that `/predict` serves (0.345 vs
+  0.330), so nothing is promoted. It is better for houses only. With about 1,000 training rows
+  a fitted model has little to learn beyond the comparables; retry after more weeks of crawl.
+  Note that `dn gate` compares against the ward × type median, not the comparables estimator,
+  so a pass there would not be enough on its own: compare against comparables too.
