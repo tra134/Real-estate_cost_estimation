@@ -22,6 +22,10 @@ api = [
     "fastapi>=0.163.1",
     "uvicorn>=0.54.0",
 ]
+# H3 cell ids for geocoded listings (geo/h3util.py); without it h3_r9 stays None.
+geo = [
+    "h3>=4",
+]
 
 [dependency-groups]
 dev = [

@@ -65,7 +65,7 @@
 2. Retrain after a few more weeks of crawl (`python -m dnprice.ml.fit` on the laptop or in Colab, then `dn gate`; first promotions need `dn promote --approve`). First run 2026-12-14 (#007): the GBM failed the gate and lost to comparables (0.345 vs 0.330). `dn gate` also checks `beats_served` against the comparables estimator (2026-12-14)
 3. ~~Live interval bounds and shadow predictions in `dn score`~~ done 2026-12-14: score rows carry the served estimator's price, its interval and level, and the shadow challenger's price; the monitor judges coverage against each row's level
 4. Try the advisor's LLM mode with a key, checked against the golden questions
-5. In Colab, cut Da Nang from the Vietnam OSM extract with `osmium`, run `dn build-street-table` and `dn geo-match`; install `h3`; add the scope-polygon audit once ward polygons exist
+5. ~~Street table~~ done 2026-12-14 on the laptop (`docs/geocoding.md`): 81% of listings with a street geocoded, `h3` as the `geo` extra. Still open: the scope-polygon audit once ward polygons exist, and using lat/lon in `/predict` and the model
 6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`), and enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)
 7. Let the daily crawl run so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
 

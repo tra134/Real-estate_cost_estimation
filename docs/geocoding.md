@@ -66,3 +66,27 @@ Next steps, in order:
 1. Build the street table from the Geofabrik extract (one-off, Colab if needed). Check how many of the streets in the silver listings match.
 2. Report the match rate by ward, and record `geo_precision` per listing as a model feature and an evaluation slice (`plan.md` §3.4).
 3. Only if the match rate is poor, evaluate Goong and read its terms first.
+
+## Result (2026-12-14)
+
+Built on the laptop, not Colab: the Geofabrik Vietnam extract (336 MB, ODbL) was cut to the
+Da Nang box with a two-pass `pyosmium` script (nodes in the box, then named highway ways that
+touch them; 77 s, no node-location index, run with `uv run --no-project --with osmium` so the
+project gains no dependency). The cut file `data/reference/osm/danang-roads.osm.gz` is 11 MB.
+
+- `dn build-street-table`: 3,770 rows from 8,446 named ways, 813,126 nodes in the box.
+- `dn geo-match` on 1,181 Silver listings: 97.2% have a street, **81.3% of those match**
+  (933 listings). By ward: Hòa Cường 97%, An Hải 94%, Hải Châu 91%, Thanh Khê 88%, Ngũ Hành
+  Sơn 70%, Hòa Tiến 39%, Bà Nà 17%. Misses are mostly not streets: ward names put in the
+  street field ("Phường Hoà Quý"), project names ("Sun Saphia Residence"), lot numbers and
+  provincial road codes ("DT605").
+- No ward-specific rows: OSM ways here carry no ward tag, so every point is `street` precision.
+- `h3` is the optional `geo` extra (`uv sync --extra geo`); with it every geocoded listing
+  gets `h3_r9`. Silver was rebuilt for all Bronze days so `listings_current` carries
+  lat/lon/geo_precision/h3_r9 for the 933 matches. `dn silver` picks up the table by default
+  from now on.
+
+Still open: the scope-polygon audit needs ward polygons (OSM admin boundaries for the post-2025
+wards are not checked yet), and lat/lon is not yet used by `/predict` or the model. The match
+rate is good enough that Goong is not needed now.
+
