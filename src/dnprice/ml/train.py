@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from dnprice.ml.baselines import GlobalMedianBaseline, RidgeHedonic, WardTypeMedianBaseline
+from dnprice.ml.challenger import GradientBoostingChallenger
 from dnprice.ml.metrics import all_metrics
 from dnprice.ml.schema import validate_frame
 from dnprice.ml.splits import Fold, InsufficientHistoryError, grouped_kfold, walk_forward
@@ -35,6 +36,7 @@ MODELS: dict[str, Callable[[], Model]] = {
     "global_median": GlobalMedianBaseline,
     "ward_type_median": WardTypeMedianBaseline,
     "ridge_hedonic": RidgeHedonic,
+    "gbm_l1": GradientBoostingChallenger,
 }
 
 
