@@ -47,11 +47,17 @@ The timer and Airflow must never crawl on the same day: the SQLite frontier and 
 
 1. Stop the timer: `systemctl --user disable --now dnprice-crawl.timer`. The backup timer (`dnprice-backup.timer`) stays on.
 2. Make sure no run is in progress: `systemctl --user status dnprice-crawl.service`.
-3. In the Airflow UI, unpause `ingest_mogi`, `ingest_muaban`, `silver_daily` and `gold_daily`.
+3. In the Airflow UI, unpause `ingest_mogi`, `ingest_muaban`, `silver_daily`, `gold_daily` and `score_daily`. Leave `train_weekly` paused until the laptop can afford training (otherwise train in Colab); it only trains and runs `dn gate`, never promotes: `dn promote --approve` stays manual for the first three models.
 4. Trigger `ingest_mogi` by hand once with a small `DNPRICE_MAX_FETCH` and check Bronze, the PII audit and the Silver run.
-5. To go back: pause the four DAGs, then `systemctl --user enable --now dnprice-crawl.timer`.
+5. To go back: pause the DAGs you unpaused, then `systemctl --user enable --now dnprice-crawl.timer`.
 
 Differences from the timer script to know about: DAGs do not catch up (a crawl cannot replay a missed day), Airflow only runs while the stack is up (the timer's `Persistent=true` catch-up at boot does not exist, so a day with the stack down is a missed day), and the schedule is 14:00 UTC (21:00 Vietnam), the same as the timer.
+
+### Run the whole loop for one day without Airflow
+
+`make loop DS=2026-12-14` (or `infra/daily/run-loop.sh 2026-12-14`; default date is today, UTC) runs crawl, audit-pii, silver, gold-export, score, backtest-report and monitor in order and stops at the first failing step, so a PII hit never reaches Silver. `make loop DS=... SKIP_CRAWL=1` reuses the Bronze already on disk (no network). `dn crawl` labels Bronze with today's date, so a real crawl only fits `DS` = today. `monitor` is skipped while that subcommand does not exist.
+
+The systemd script (`daily-crawl.sh`) runs the same steps after Silver. Status rules: a failed `score` makes the run status 1 (a missing day breaks the live-backtest series); a failed `backtest-report` or `monitor` is only logged.
 
 ## Reading the monitor report
 
