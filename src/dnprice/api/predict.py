@@ -12,6 +12,7 @@ import math
 import statistics
 from typing import Any
 
+from dnprice.lifecycle.champion import load_champion
 from dnprice.parse.common import fold
 from dnprice.rag.search import Retriever, SearchFilters
 
@@ -201,7 +202,7 @@ def predict(
         factors.append({"name": "Ít dữ liệu so sánh", "effect_vnd": 0.0})
     factors.sort(key=lambda f: -abs(f["effect_vnd"]))
 
-    return {
+    result: dict[str, Any] = {
         "price_vnd": price,
         "interval_low_vnd": low,
         "interval_high_vnd": high,
@@ -213,6 +214,34 @@ def predict(
         "comparable_level": level,
         "comparable_count": len(comps),
         "neighbour_count": len(neighbours),
+    }
+    return _with_champion({**req, "ward_new": ward}, area, result)
+
+
+def _with_champion(req: dict[str, Any], area: float, result: dict[str, Any]) -> dict[str, Any]:
+    """Replace the price and interval with the champion model's, keeping the comparables.
+
+    Only when a champion is registered and loadable (see lifecycle/champion.py); any failure
+    leaves the comparables answer untouched. The hand-set factors described the comparables
+    estimate, so they are dropped.
+    """
+    champion = load_champion()
+    if champion is None:
+        return result
+    try:
+        price, low, high = champion.predict(req)
+    except (KeyError, ValueError, TypeError):
+        return result
+    price, low, high = _round(price), _round(low), _round(high)
+    return {
+        **result,
+        "price_vnd": price,
+        "interval_low_vnd": min(low, price),
+        "interval_high_vnd": max(high, price),
+        "interval_level": champion.level,
+        "price_per_m2_vnd": round(price / area),
+        "model_version": champion.version,
+        "factors": [],
     }
 
 

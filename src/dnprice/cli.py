@@ -15,6 +15,7 @@ from dnprice.ingest.crawl import DetailSource, run_crawl
 from dnprice.ingest.frontier import Frontier
 from dnprice.ingest.mogi import MogiSource
 from dnprice.ingest.muaban import MuabanSource
+from dnprice.lifecycle import modelcli
 from dnprice.lifecycle.backtest import backtest_report, format_report
 from dnprice.lifecycle.score import DEFAULT_SCORES, score_day
 from dnprice.ops.health import check_health
@@ -100,10 +101,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
+    modelcli.add_parsers(commands)
     args = parser.parse_args(argv)
 
     if args.command == "serve":
         return _run_serve(args.host, args.port, args.silver)
+
+    if args.command in ("gate", "promote", "rollback", "models"):
+        return modelcli.run(args)
 
     if args.command == "score":
         return _run_score(args.silver, args.out, args.ds)

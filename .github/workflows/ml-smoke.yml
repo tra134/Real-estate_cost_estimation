@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "src/dnprice/ml/**"
+      - "src/dnprice/lifecycle/**"
       - "tests/ml/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -28,6 +29,8 @@ jobs:
       - run: uv run mypy src/dnprice/ml/*.py
       - run: uv run pytest tests/ml
       - run: uv run python -m dnprice.ml.train --synthetic 3000 --out /tmp/ml-out
+      - run: uv run python -m dnprice.ml.fit --synthetic 3000 --out /tmp/ml-models
+      - run: uv run dn gate --challenger "$(ls /tmp/ml-models | grep ^v)" --models /tmp/ml-models || true
       - uses: actions/upload-artifact@v4
         with:
           name: ml-smoke-report
