@@ -90,6 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     score.add_argument("--ds", required=True, help="date YYYY-MM-DD")
     score.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
     score.add_argument("--out", type=Path, default=DEFAULT_SCORES)
+    score.add_argument("--models", type=Path, default=None, help="models directory")
     backtest = commands.add_parser(
         "backtest-report", help="daily and rolling MdAPE, PPE10, PPE20 from score partitions"
     )
@@ -135,7 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return modelcli.run(args)
 
     if args.command == "score":
-        return _run_score(args.silver, args.out, args.ds)
+        return _run_score(args.silver, args.out, args.ds, args.models)
 
     if args.command == "backtest-report":
         return _run_backtest(args.scores, args.days, args.end)
@@ -239,11 +240,11 @@ def _run_silver(bronze: Path, silver: Path, ds: str, geo_table: Path | None = No
     return 0 if report.ok else 1
 
 
-def _run_score(silver: Path, out: Path, ds: str) -> int:
+def _run_score(silver: Path, out: Path, ds: str, models: Path | None = None) -> int:
     if not (silver / "listings_current" / "part.jsonl.gz").exists():
         print(f"no listings_current under {silver}; run `dn silver` first")
         return 1
-    print(score_day(silver, out, ds).format())
+    print(score_day(silver, out, ds, models).format())
     return 0
 
 

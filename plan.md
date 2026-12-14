@@ -62,8 +62,8 @@
 ### Do next, in order
 
 1. Keep the daily crawl healthy: 2026-12-09 missed, 12-10 and 12-12 had no network at 21:00 (DNS failure), 12-13 Mogi failed on SSL and Silver failed because the disk was full (now 34 GB free; Docker images use ~16 GB, 8 GB reclaimable). Check `dn crawl-health` and the "Vận hành" tab daily
-2. Retrain after a few more weeks of crawl (`python -m dnprice.ml.fit` on the laptop or in Colab, then `dn gate`; first promotions need `dn promote --approve`). First run 2026-12-14 (#007): the GBM failed the gate and lost to comparables (0.345 vs 0.330). Make `dn gate` also compare against the comparables estimator, since that is what `/predict` serves
-3. Make `dn score` also write the champion's interval bounds and the challenger's predictions, so the monitor's coverage and the shadow check (§7.1) use live data (both are stubs now)
+2. Retrain after a few more weeks of crawl (`python -m dnprice.ml.fit` on the laptop or in Colab, then `dn gate`; first promotions need `dn promote --approve`). First run 2026-12-14 (#007): the GBM failed the gate and lost to comparables (0.345 vs 0.330). `dn gate` also checks `beats_served` against the comparables estimator (2026-12-14)
+3. ~~Live interval bounds and shadow predictions in `dn score`~~ done 2026-12-14: score rows carry the served estimator's price, its interval and level, and the shadow challenger's price; the monitor judges coverage against each row's level
 4. Try the advisor's LLM mode with a key, checked against the golden questions
 5. In Colab, cut Da Nang from the Vietnam OSM extract with `osmium`, run `dn build-street-table` and `dn geo-match`; install `h3`; add the scope-polygon audit once ward polygons exist
 6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`), and enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)

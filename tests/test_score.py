@@ -206,3 +206,52 @@ def test_cli_score_and_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     text = capsys.readouterr().out
     assert "scored=1" in text and "2026-05-03" in text
     assert main(["score", "--ds", "2026-05-03", "--silver", str(tmp_path / "x")]) == 1
+
+
+def test_served_estimate_and_interval_fields(tmp_path: Path) -> None:
+    rows = [*_pool(60), _row("t", "2026-05-03", ppm=60e6)]
+    silver = _silver(tmp_path, rows)
+    score_day(silver, tmp_path / "scores", "2026-05-03", models=tmp_path / "nomodels")
+    (r,) = _scores(tmp_path / "scores", "2026-05-03")
+    assert r["pred_price_vnd"] == PPM * AREA  # baseline field unchanged
+    assert r["served_model_version"] == "comparables-knn-v1"
+    assert r["interval_level"] == 0.8
+    assert r["interval_low_vnd"] <= r["served_pred_price_vnd"] <= r["interval_high_vnd"]
+    assert "challenger_pred_price_vnd" not in r
+
+
+class _FakeModel:
+    def __init__(self, version: str, price: float) -> None:
+        self.version, self.level, self.price = version, 0.9, price
+
+    def predict(self, req: dict[str, Any]) -> tuple[float, float, float]:
+        return self.price, self.price * 0.8, self.price * 1.2
+
+
+def test_champion_and_shadow_challenger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dnprice.lifecycle import score as score_mod
+
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "registry.json").write_text(
+        json.dumps({"champion": "v1", "shadow": {"version": "v2", "started": "2026-05-01"}})
+    )
+    fakes = {"v1": _FakeModel("v1", 5e9), "v2": _FakeModel("v2", 6e9)}
+    monkeypatch.setattr(score_mod, "load_champion", lambda root: fakes["v1"])
+    monkeypatch.setattr(score_mod, "load_version", lambda root, v: fakes[v])
+    silver = _silver(tmp_path, [*_pool(60), _row("t", "2026-05-03")])
+    score_day(silver, tmp_path / "scores", "2026-05-03", models=models)
+    (r,) = _scores(tmp_path / "scores", "2026-05-03")
+    assert r["served_model_version"] == "v1" and r["served_pred_price_vnd"] == 5e9
+    assert r["interval_level"] == 0.9 and r["interval_low_vnd"] == 4e9
+    assert r["challenger_pred_price_vnd"] == 6e9 and r["challenger_version"] == "v2"
+
+
+def test_missing_champion_package_falls_back(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "registry.json").write_text(json.dumps({"champion": "v1"}))  # no files: not loadable
+    silver = _silver(tmp_path, [*_pool(60), _row("t", "2026-05-03")])
+    score_day(silver, tmp_path / "scores", "2026-05-03", models=models)
+    (r,) = _scores(tmp_path / "scores", "2026-05-03")
+    assert r["served_model_version"] == "comparables-knn-v1"

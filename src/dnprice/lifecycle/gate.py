@@ -14,7 +14,11 @@ Checks, with the plan's starting values:
   2. offline: paired bootstrap 95% CI of mean(ref abs-pct-error - challenger abs-pct-error)
      lies entirely above 0 (the challenger is better, and not by luck);
   3. guardrail: no property type with >= 30 rows has its MdAPE worsen by more than 5%;
-  4. guardrail: share of y_true inside [low, high] is within 87-93%.
+  4. guardrail: share of y_true inside [low, high] is within 87-93%;
+  5. beats_served (no champion only): on the rows that `served` (the comparables estimator
+     /predict serves without a champion) could price, the challenger MdAPE beats the
+     comparables MdAPE by the same 1%. Skipped, with a warning, when `served` is None or
+     fewer than MIN_SERVED_ROWS rows match, so CI and Colab (no Silver) still work.
 """
 
 import random
@@ -27,6 +31,7 @@ MAX_SLICE_WORSENING = 0.05
 SLICE_MIN_ROWS = 30
 COVERAGE_RANGE = (0.87, 0.93)
 BOOTSTRAP_ROUNDS = 2000
+MIN_SERVED_ROWS = 30
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,41 @@ def paired_bootstrap_ci(
     return means[int(0.025 * rounds)], means[int(0.975 * rounds) - 1]
 
 
-def evaluate(rows: list[dict[str, Any]], seed: int = 0) -> dict[str, Any]:
+def served_check(
+    rows: list[dict[str, Any]], served: dict[str, float] | None
+) -> tuple[Check | None, dict[str, Any]]:
+    """The beats_served check (None when skipped) and its evidence, incl. any warning."""
+    if served is None:
+        return None, {"warning": "beats_served skipped: no Silver to price comparables from"}
+    matched = [r for r in rows if str(r["listing_id"]) in served]
+    if len(matched) < MIN_SERVED_ROWS:
+        return None, {
+            "n_matched": len(matched),
+            "warning": f"beats_served skipped: only {len(matched)} rows matched "
+            f"(need {MIN_SERVED_ROWS})",
+        }
+    y = [float(r["y_true"]) for r in matched]
+    ape_srv = [ape(t, served[str(r["listing_id"])]) for t, r in zip(y, matched, strict=True)]
+    ape_new = [ape(t, float(r["challenger_pred"])) for t, r in zip(y, matched, strict=True)]
+    m_srv, m_new = statistics.median(ape_srv), statistics.median(ape_new)
+    rel = (m_srv - m_new) / m_srv if m_srv > 0 else 0.0
+    check = Check(
+        "beats_served",
+        rel >= MIN_REL_IMPROVEMENT,
+        f"MdAPE {m_new:.4f} vs served comparables {m_srv:.4f} on {len(matched)} matched rows "
+        f"({rel:+.1%}, need >= {MIN_REL_IMPROVEMENT:.0%})",
+    )
+    return check, {
+        "n_matched": len(matched),
+        "served_mdape": m_srv,
+        "challenger_mdape_matched": m_new,
+        "relative_improvement": rel,
+    }
+
+
+def evaluate(
+    rows: list[dict[str, Any]], seed: int = 0, served: dict[str, float] | None = None
+) -> dict[str, Any]:
     """Run every check. Returns {"passed", "reference", "n", "checks", "evidence"}."""
     if not rows:
         raise ValueError("gate predictions are empty")
@@ -112,6 +151,11 @@ def evaluate(rows: list[dict[str, Any]], seed: int = 0) -> dict[str, Any]:
             f"90% interval coverage {coverage:.1%}, need {lo:.0%}-{hi:.0%}",
         ),
     ]
+    served_evidence: dict[str, Any] | None = None
+    if reference == "baseline":
+        extra, served_evidence = served_check(rows, served)
+        if extra is not None:
+            checks.append(extra)
     return {
         "passed": all(c.passed for c in checks),
         "reference": reference,
@@ -124,6 +168,7 @@ def evaluate(rows: list[dict[str, Any]], seed: int = 0) -> dict[str, Any]:
             "bootstrap_ci_95": [ci_low, ci_high],
             "coverage90": coverage,
             "by_property_type": by_type,
+            "served": served_evidence,
         },
     }
 
@@ -137,4 +182,7 @@ def format_decision(version: str, decision: dict[str, Any]) -> str:
         f"  [{'ok' if c['passed'] else 'FAIL'}] {c['name']}: {c['detail']}"
         for c in decision["checks"]
     ]
+    served = decision["evidence"].get("served") or {}
+    if "warning" in served:
+        lines.append(f"  [warn] {served['warning']}")
     return "\n".join(lines)

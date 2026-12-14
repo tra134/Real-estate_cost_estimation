@@ -45,8 +45,12 @@ def load_champion(root: Path | None = None) -> Champion | None:
 
 def _load(root: Path) -> Champion | None:
     version = registry.load(root)["champion"]
-    if not version:
-        return None
+    return load_version(root, version) if version else None
+
+
+def load_version(root: Path, version: str) -> Champion | None:
+    """Load one registered version (champion or shadowing challenger); None, with a warning,
+    when joblib/sklearn or the files are missing."""
     try:
         import joblib
 

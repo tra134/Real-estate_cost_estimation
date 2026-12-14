@@ -13,6 +13,7 @@ from typing import Any
 from dnprice.jsonl import read_jsonl_gz
 from dnprice.lifecycle import gate, registry
 from dnprice.lifecycle.score import DEFAULT_SCORES
+from dnprice.lifecycle.served import served_predictions
 
 SHADOW_DAYS = 7
 MANUAL_PROMOTIONS = 3  # the first promotions need --approve
@@ -24,6 +25,9 @@ def add_parsers(commands: Any) -> None:
     g.add_argument("--challenger", required=True, metavar="VERSION")
     g.add_argument("--predictions", type=Path, help="gate predictions (default: from the version)")
     g.add_argument("--models", type=Path, default=None, help=models_help)
+    g.add_argument(
+        "--silver", type=Path, default=Path("data/silver"), help="Silver for beats_served"
+    )
     p = commands.add_parser("promote", help="make a gated model the champion")
     p.add_argument("version")
     p.add_argument("--approve", action="store_true", help="owner sign-off (needed for the first 3)")
@@ -41,7 +45,7 @@ def run(args: argparse.Namespace) -> int:
     today = datetime.now(UTC).date()
     try:
         if args.command == "gate":
-            return run_gate(root, args.challenger, args.predictions, today)
+            return run_gate(root, args.challenger, args.predictions, today, args.silver)
         if args.command == "promote":
             return run_promote(
                 root, args.version, args.approve, args.skip_shadow, args.scores, today
@@ -54,12 +58,22 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
 
-def run_gate(root: Path, version: str, predictions: Path | None, today: date) -> int:
+def run_gate(
+    root: Path,
+    version: str,
+    predictions: Path | None,
+    today: date,
+    silver: Path | None = None,
+) -> int:
     registry.read_meta(root, version)
     path = predictions or root / version / registry.GATE_FILE
     if not path.exists():
         raise registry.RegistryError(f"no gate predictions at {path}")
-    decision = gate.evaluate(list(read_jsonl_gz(path)))
+    rows = list(read_jsonl_gz(path))
+    served = None
+    if silver is not None and not any(r.get("champion_pred") is not None for r in rows):
+        served = served_predictions(rows, silver)
+    decision = gate.evaluate(rows, served=served)
     registry.record_gate(root, version, decision, today.isoformat())
     print(gate.format_decision(version, decision))
     if decision["passed"]:
@@ -71,10 +85,11 @@ def run_gate(root: Path, version: str, predictions: Path | None, today: date) ->
 def live_shadow_check(scores: Path, version: str, since: date) -> tuple[bool, str]:
     """Compare live MdAPE of the shadowing challenger and the champion since `since`.
 
-    A score row may carry `challenger_pred_price_vnd` next to the champion's
-    `pred_price_vnd`. `dn score` does not write that column yet, so without it this check
-    reports "no live data" and passes with a warning; it only blocks when the data exists
-    and the challenger loses.
+    `dn score` writes `challenger_pred_price_vnd` + `challenger_version` while a challenger
+    shadows, next to the served (champion or comparables) price `served_pred_price_vnd`; rows
+    from before that carry only the baseline `pred_price_vnd`, used as the fallback. Without
+    shadow rows the check reports "no live data" and passes with a warning; it only blocks
+    when the data exists and the challenger loses.
     """
     champ: list[float] = []
     chall: list[float] = []
@@ -87,7 +102,8 @@ def live_shadow_check(scores: Path, version: str, since: date) -> tuple[bool, st
             if r.get("challenger_version", version) != version:
                 continue
             ask = float(r["ask_price_vnd"])
-            champ.append(abs(float(r["pred_price_vnd"]) - ask) / ask)
+            served = r.get("served_pred_price_vnd", r["pred_price_vnd"])
+            champ.append(abs(float(served) - ask) / ask)
             chall.append(abs(float(r["challenger_pred_price_vnd"]) - ask) / ask)
     if not champ:
         return True, "no live shadow scores found (warning: live check skipped)"
