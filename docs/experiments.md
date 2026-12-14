@@ -88,3 +88,39 @@ optional fields: with only type, ward and area the comparables estimator is leve
 baseline (0.240), so the street, bedrooms and floors carry the signal. The weights are hand
 set on the same data they are scored on, so the gain is a little optimistic; a fitted model
 must beat 0.206, not 0.241, to be promoted (§7.1).
+
+## 006: out-of-time check of /predict and a calibrated 80% range (2026-12-14), PROVISIONAL
+
+- **Question:** #005 lets later listings be comparables. Does the estimator also price *new*
+  listings from older ones only, which is what it faces after a deploy? And does its "80%"
+  range hold 80% of asking prices?
+- **Change:** no change to the estimate. The range now comes from
+  `src/dnprice/reference/comparables_intervals.json`: per type, the 10th and 90th percentiles
+  of ask / estimate from this backtest (pooled `_all` for types under 30 rows). It is used only
+  with ≥ 5 comparables and only while its `model_version` matches the estimator
+- **Data:** Silver on 2026-12-14. Targets: listings first seen 2026-11-22 to 2026-12-11, each
+  priced from listings first seen on an earlier day. A target is skipped while its type has
+  under 50 earlier listings (cold start: Muaban land was first crawled on 2026-11-30)
+- Reproduce: `uv run python -m dnprice.ml.oot_eval` (~30 s, no `ml` group); `--check-split
+  DATE` calibrates before DATE and tests after; `--write` rewrites the JSON
+
+| Out-of-time, 357 listings | MdAPE | PPE10 | PPE20 |
+|---|---|---|---|
+| Ward × type median | 0.274 | 0.213 | 0.381 |
+| **Nearest comparables** | **0.232** | **0.286** | **0.451** |
+
+By type (ward × type / comparables): apartment 0.218 / 0.207 (153), house 0.273 / 0.233 (146),
+land 0.304 / 0.293 (58). Villas are too few to report.
+
+Range coverage (target 80%): the old pool-spread range held 76% of asks with a median width of
+1.09 × the estimate (69% counting the cold-start day). The calibrated range, checked honestly
+by calibrating on days before 2026-12-06 and testing on the 107 rows after: house 83%,
+apartment 90%, land 53%. Land had under 30 rows before the split, so it used the pooled band;
+the shipped file has its own land band (0.43–2.10 × the estimate, from 58 rows), which is not
+yet checked on later data. Shipped bands: house 0.59–1.46, apartment 0.52–1.24.
+
+**Reading:** the estimator does predict new listings: 4 points better than the baseline
+out of time (vs 3.5 leave-one-out), best for houses, level with the baseline for land.
+Errors are against asking prices, which are themselves noisy. Re-run `--check-split` once
+land has more history, and recalibrate after big data changes (such as the deep Mogi crawl of
+2026-12-14).
