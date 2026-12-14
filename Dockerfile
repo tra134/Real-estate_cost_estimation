@@ -8,7 +8,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 # "/" = the API is on the same origin, so the page calls /predict, /listings, ... directly.
-ENV VITE_API_URL=/
+ENV VITE_API_URL=/ \
+    VITE_PUBLIC=1
 RUN npm run build
 
 # --- 2. Python runtime ---------------------------------------------------------------------

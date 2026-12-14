@@ -179,9 +179,11 @@ def create_app(silver_root: Path | None = None) -> FastAPI:
             "loaded_at": s.loaded_at,
         }
 
-    @app.get("/ops/summary")
-    def ops_summary_route() -> dict[str, Any]:
-        return ops_summary(ops_paths)
+    if not public:  # internal: the public image has no crawl logs or monitor files
+
+        @app.get("/ops/summary")
+        def ops_summary_route() -> dict[str, Any]:
+            return ops_summary(ops_paths)
 
     @app.get("/wards")
     def wards(request: Request) -> list[str]:
