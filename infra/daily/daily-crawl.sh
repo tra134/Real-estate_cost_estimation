@@ -2,6 +2,10 @@
 # Daily run: crawl both sources, block on the PII audit, then build Silver.
 # One failing source does not stop the other; a PII hit stops Silver.
 #
+# After Silver the live-backtest steps run: `dn score` (status=1 if it fails, since a missing score
+# day breaks the series), then `dn backtest-report` and `dn monitor` (logged only: a failed report
+# or monitor never changes the status). `dn monitor` is skipped while the subcommand is absent.
+#
 # Alerts: at the start the run logs the health of earlier days (so a day that
 # stopped half-way or never ran shows up in the log). At the end, if
 # DNPRICE_HEARTBEAT_URL is set, it pings that URL (healthchecks.io style:
@@ -49,7 +53,15 @@ if ! "$DN" audit-pii --ds "$DS"; then
   alert 1
   exit 1
 fi
-"$DN" silver --ds "$DS" || status=1
+if "$DN" silver --ds "$DS"; then
+  "$DN" score --ds "$DS" || { echo "score failed"; status=1; }
+  "$DN" backtest-report || echo "backtest-report failed (ignored)"
+  if "$DN" monitor --help >/dev/null 2>&1; then
+    "$DN" monitor --ds "$DS" || echo "monitor failed (ignored)"
+  fi
+else
+  status=1
+fi
 echo "== $(date -Is) done status=$status"
 alert "$status"
 exit "$status"
