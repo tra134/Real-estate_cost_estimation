@@ -18,6 +18,13 @@ from dnprice.ingest.muaban import MuabanSource
 from dnprice.lifecycle.backtest import backtest_report, format_report
 from dnprice.lifecycle.score import DEFAULT_SCORES, score_day
 from dnprice.ops.health import check_health
+from dnprice.ops.monitor import (
+    DEFAULT_MODELS,
+    DEFAULT_MONITOR,
+    build_report,
+    write_report,
+)
+from dnprice.ops.monitor import format_report as format_monitor
 from dnprice.parse.registry import default_parsers
 from dnprice.silver.build import DEFAULT_SILVER, build_current, build_silver
 from dnprice.silver.clusters import build_clusters
@@ -88,6 +95,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     backtest.add_argument("--days", type=int, default=28)
     backtest.add_argument("--end", help="last day, YYYY-MM-DD (default: latest partition)")
     backtest.add_argument("--scores", type=Path, default=DEFAULT_SCORES)
+    monitor = commands.add_parser(
+        "monitor", help="live error, interval coverage and crawl health against the gate (7.3)"
+    )
+    monitor.add_argument("--ds", help="report date YYYY-MM-DD (default: today, UTC)")
+    monitor.add_argument("--scores", type=Path, default=DEFAULT_SCORES)
+    monitor.add_argument("--models", type=Path, default=DEFAULT_MODELS)
+    monitor.add_argument("--out", type=Path, default=DEFAULT_MONITOR)
+    monitor.add_argument("--logs", type=Path, default=Path("data/logs"))
+    monitor.add_argument("--bronze", type=Path, default=DEFAULT_BRONZE)
+    monitor.add_argument(
+        "--max-mdape",
+        type=float,
+        default=0.30,
+        help="MdAPE alert limit when there is no model registry",
+    )
+    monitor.add_argument("--min-n", type=int, default=20, help="fewest scored listings to judge")
+    monitor.add_argument("--strict", action="store_true", help="exit 1 when any alert fires")
     rag = commands.add_parser("rag-search", help="search listings (advisor retrieval layer)")
     rag.add_argument("--q", default=None)
     rag.add_argument("--silver", type=Path, default=DEFAULT_SILVER)
@@ -110,6 +134,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "backtest-report":
         return _run_backtest(args.scores, args.days, args.end)
+
+    if args.command == "monitor":
+        return _run_monitor(args)
 
     if args.command == "rag-search":
         return _run_rag_search(args)
@@ -222,6 +249,19 @@ def _run_backtest(scores: Path, days: int, end: str | None) -> int:
         return 1
     print(format_report(rows, days))
     return 0
+
+
+def _run_monitor(args: argparse.Namespace) -> int:
+    ds = args.ds or datetime.now(UTC).date().isoformat()
+    date.fromisoformat(ds)
+    report = build_report(
+        ds, args.scores, args.models, args.logs, args.bronze, args.max_mdape, args.min_n
+    )
+    path = write_report(report, args.out)
+    print(format_monitor(report))
+    print(f"wrote {path}")
+    fired = any(a["severity"] != "info" for a in report["alerts"])
+    return 1 if args.strict and fired else 0
 
 
 def _run_gold_export(silver: Path, out: Path) -> int:

@@ -8,6 +8,7 @@ import type {
   ListingsQuery,
   ListingsResponse,
   MarketTrendQuery,
+  OpsSummary,
   MarketTrendResponse,
   PredictRequest,
   PredictResponse,
@@ -52,6 +53,7 @@ function listingsQuery(q: ListingsQuery): string {
 const fromPercent = (v: number | null): number | null => (v === null ? null : v / 100);
 
 const httpApi: Api = {
+  opsSummary: () => request<OpsSummary>("/ops/summary"),
   predict: (req: PredictRequest) =>
     request<PredictResponse>("/predict", {
       method: "POST",
