@@ -4,7 +4,44 @@ One container serves the web app and the API on the same origin, so there is no 
 The Silver data is copied into the image at build time from the local `data/silver`. It is never
 pushed to GitHub, and nothing is built from GitHub.
 
-## Why Fly.io
+## Render Free (chosen 2026-12-14)
+
+The owner wanted the demo live the same day and at no cost, so it runs on **Render's free web
+service** from a **private image on GitHub Container Registry (GHCR)**. The same image as below:
+Render never sees the repo, and the Silver data never reaches GitHub's code pages.
+
+Trade-off: a free service sleeps after 15 minutes without visits, and the next visit waits about a
+minute while it wakes. 512 MB RAM (the app uses about 90 MB), 750 free hours a month, no card.
+
+```bash
+# 1. Build with today's Silver and push (gh needs the write:packages scope:
+#    gh auth refresh -h github.com -s write:packages)
+gh auth token | docker login ghcr.io -u tra134 --password-stdin
+docker build -t ghcr.io/tra134/dnprice-demo:$(date +%F) -t ghcr.io/tra134/dnprice-demo:latest .
+docker push ghcr.io/tra134/dnprice-demo --all-tags
+#    The package is private by default; keep it that way.
+
+# 2. Render dashboard (once): New -> Web Service -> Existing Image
+#    Image URL: ghcr.io/tra134/dnprice-demo:latest
+#    Credential: add a registry credential (GitHub username + a classic token with
+#    read:packages only, created at github.com/settings/tokens)
+#    Region: Singapore. Instance type: Free. Health check path: /healthz
+#    Environment variables:
+#      DNPRICE_CLIENT_IP_HEADER=CF-Connecting-IP   # Cloudflare in front of Render overwrites it
+#      DNPRICE_HIDE_IMAGES=1
+#      DNPRICE_RATE_LIMIT_CHAT=10
+#      DNPRICE_RATE_LIMIT_DEFAULT=120
+#    Render sets PORT itself; the image's CMD listens on it.
+
+# 3. Update later: rebuild and push step 1, then "Manual Deploy -> Deploy latest reference"
+```
+
+Do not use `X-Forwarded-For` for the rate limiter: on Render the caller controls its left part.
+`CF-Connecting-IP` is written by Cloudflare on every request to a public Render service.
+
+The Fly.io steps below still work if the demo later needs no cold start.
+
+## Why Fly.io (first choice, 2026-12-13)
 
 | Option | Fit for this demo |
 | --- | --- |
