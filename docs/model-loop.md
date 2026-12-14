@@ -24,14 +24,25 @@ runs on the laptop.
    - a paired bootstrap 95% interval on the error difference excludes 0 (not luck);
    - no property type with 30+ rows gets more than 5% worse;
    - the 90% interval really covers 87-93% of true prices.
+   - with no champion, `beats_served`: on the gate rows that the served comparables estimator
+     (what `/predict` answers with before any champion exists) can price from older Silver
+     listings, the model's MdAPE must also be at least 1% better than the comparables'. Needs
+     Silver (`--silver`, default `data/silver`); with no Silver or fewer than 30 matched rows
+     it is skipped with a warning, not failed.
    The decision and its numbers are written to `history` in `registry.json`. A pass starts the
    **shadow** stage with today's date; a fail leaves everything as it was.
 4. **Promote**: `dn promote <version> --approve`. It refuses unless the gate passed and the
    shadow stage has lasted 7 days (`--skip-shadow` overrides, for the first models). The first
    3 promotions always need `--approve`, which is you checking the gate's judgment; after that
-   `dn promote <version>` is enough. The shadow check compares live MdAPE from `data/scores/`
-   when score rows carry `challenger_pred_price_vnd`; `dn score` does not write that yet, so
-   today the check prints a warning and passes. Promotion only moves the `champion` name.
+   `dn promote <version>` is enough. The shadow check compares live MdAPE in `data/scores/`
+   using the `challenger_pred_price_vnd` / `challenger_version` fields that `dn score` writes
+   while the challenger is in the shadow stage (against `served_pred_price_vnd`, what
+   `/predict` answered). With no shadow rows yet the check prints a warning and passes.
+   Promotion only moves the `champion` name.
+   `dn score` also writes `served_model_version`, `interval_low_vnd`, `interval_high_vnd` and
+   `interval_level` (champion if registered and loadable, else comparables at 0.8); the
+   monitor judges interval coverage against each row's level +/- 3 points. The baseline
+   fields stay as they were, so `backtest-report` is comparable over time.
 5. **Serve**: `/predict` uses the champion when `registry.json` names one and scikit-learn and
    joblib can be imported (price, 90% interval, `model_version` = the version). The
    comparables list is still returned. Otherwise it keeps the nearest-comparables estimate.

@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from dnprice.ops.monitor import (
     build_report,
     champion_info,
     daily_series,
+    evaluate,
     interval_coverage,
     resolve_gate,
     write_report,
@@ -85,7 +87,7 @@ def test_coverage_alert_and_window(tmp_path: Path) -> None:
     _score(scores, "2026-12-10", rows)
     _score(scores, "2026-10-01", _rows(50, 0.1, bounds=(90, 110)))  # outside 28 days
     cov = interval_coverage(scores, __import__("datetime").date(2026, 12, 10))
-    assert cov == {"n": 30, "coverage": 0.5}
+    assert cov["n"] == 30 and cov["coverage"] == 0.5
     report = _report(tmp_path)
     assert "coverage_out_of_range" in [a["rule"] for a in report["alerts"]]
     assert not report["retrain_requested"]
@@ -124,3 +126,28 @@ def test_cli_strict_exit_code(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert "RETRAIN REQUESTED" in capsys.readouterr().out
     assert (tmp_path / "out" / "dt=2026-12-10.json").is_file()
     assert main([*args, "--strict"]) == 1
+
+
+def test_coverage_uses_each_rows_level(tmp_path: Path) -> None:
+    scores = tmp_path / "scores"
+    rows = _rows(10, 0.1, bounds=(90.0, 110.0))  # old rows: no level, all inside
+    for i, row in enumerate(rows):
+        row["interval_level"] = 0.8
+        if i < 2:
+            row["ask_price_vnd"] = 500.0  # 8 of 10 inside = 80%
+    _score(scores, "2026-12-10", rows)
+    cov = interval_coverage(scores, date(2026, 12, 10))
+    assert cov["coverage"] == 0.8 and cov["level"] == 0.8
+    gate = resolve_gate(tmp_path / "m", 0.3)
+
+    def rules(c: dict[str, Any]) -> list[str]:
+        return [a["rule"] for a in evaluate(None, c, gate, 5)]
+
+    assert "coverage_out_of_range" not in rules(cov)  # on target for 0.8
+    assert "coverage_out_of_range" in rules({**cov, "level": 0.9})  # same 80% misses 90%
+
+
+def test_coverage_old_rows_default_to_90(tmp_path: Path) -> None:
+    _score(tmp_path / "scores", "2026-12-10", _rows(10, 0.1, bounds=(90.0, 110.0)))
+    cov = interval_coverage(tmp_path / "scores", date(2026, 12, 10))
+    assert cov["level"] == 0.9 and cov["coverage"] == 1.0

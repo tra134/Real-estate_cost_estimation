@@ -7,7 +7,10 @@ keys `mdape`, `ppe20`, `coverage90`). Without a registry the MdAPE alert limit i
 `max_mdape` setting.
 
 Score rows may carry interval bounds (`pred_low_vnd` / `pred_high_vnd`, or `interval_low_vnd` /
-`interval_high_vnd`). The baseline writes none, so coverage is then reported as unavailable.
+`interval_high_vnd`; `dn score` writes the latter for the served estimator, with the row's
+`interval_level`). Coverage is judged per row against its own level: the target band is the
+level +/- 3 points (a row without `interval_level` counts as 0.9). Rows with no bounds are
+ignored; with none at all coverage is reported as unavailable.
 """
 
 import json
@@ -28,7 +31,8 @@ RETRAIN_FLAG = "retrain_requested"
 ROLLING_DAYS = 7
 COVERAGE_DAYS = 28
 WORSE_THAN_GATE = 0.15  # plan 7.3: live error worse than the gate value by more than 15%
-COVERAGE_LOW, COVERAGE_HIGH = 0.85, 0.95
+COVERAGE_TOLERANCE = 0.03
+DEFAULT_LEVEL = 0.9
 _BOUND_KEYS = (("pred_low_vnd", "pred_high_vnd"), ("interval_low_vnd", "interval_high_vnd"))
 
 
@@ -122,6 +126,7 @@ def interval_coverage(scores_root: Path, end: date, days: int = COVERAGE_DAYS) -
     trailing `days`. `{"n": 0, "coverage": None}` when no row carries bounds."""
     wanted = _window_days(end, days)
     inside = total = 0
+    levels: list[float] = []
     for part in sorted(scores_root.glob("dt=*/part.jsonl.gz")):
         if part.parent.name.removeprefix("dt=") not in wanted:
             continue
@@ -137,8 +142,10 @@ def interval_coverage(scores_root: Path, end: date, days: int = COVERAGE_DAYS) -
                 if lo is not None and hi is not None and ask is not None:
                     total += 1
                     inside += lo <= ask <= hi
+                    levels.append(_num(row.get("interval_level")) or DEFAULT_LEVEL)
                     break
-    return {"n": total, "coverage": inside / total if total else None}
+    level = sum(levels) / len(levels) if levels else None
+    return {"n": total, "coverage": inside / total if total else None, "level": level}
 
 
 def health_to_dict(report: HealthReport) -> dict[str, Any]:
@@ -201,13 +208,15 @@ def evaluate(
                 }
             )
     cov = coverage["coverage"]
-    if cov is not None and coverage["n"] >= min_n and not COVERAGE_LOW <= cov <= COVERAGE_HIGH:
+    level = coverage.get("level") or DEFAULT_LEVEL
+    low, high = level - COVERAGE_TOLERANCE, level + COVERAGE_TOLERANCE
+    if cov is not None and coverage["n"] >= min_n and not low <= cov <= high:
         alerts.append(
             {
                 "rule": "coverage_out_of_range",
                 "severity": "warning",
                 "message": f"Độ phủ khoảng tin cậy {COVERAGE_DAYS} ngày {cov:.1%} nằm ngoài "
-                f"{COVERAGE_LOW:.0%}-{COVERAGE_HIGH:.0%}: cần hiệu chỉnh lại.",
+                f"{low:.0%}-{high:.0%}: cần hiệu chỉnh lại.",
             }
         )
     return alerts
@@ -275,7 +284,11 @@ def format_report(report: dict[str, Any]) -> str:
     if cov["coverage"] is None:
         lines.append("28-day interval coverage: n/a (scores carry no interval bounds)")
     else:
-        lines.append(f"28-day interval coverage: {cov['coverage']:.1%} (n={cov['n']})")
+        level = cov.get("level") or DEFAULT_LEVEL
+        lines.append(
+            f"28-day interval coverage: {cov['coverage']:.1%} of a {level:.0%} "
+            f"interval (n={cov['n']})"
+        )
     crawl = report["crawl"]
     states = " ".join(f"{d['ds'][5:]}={d['state']}" for d in crawl["days"])
     lines.append(f"crawl: {states}; new in 7 days: {crawl['new_last_7']}")

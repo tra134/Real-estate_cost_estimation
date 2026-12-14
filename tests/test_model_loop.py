@@ -152,6 +152,13 @@ def test_live_shadow_check(tmp_path: Path) -> None:
     write_jsonl_gz(tmp_path / "dt=2026-12-02" / "part.jsonl.gz", rows)
     ok, detail = modelcli.live_shadow_check(tmp_path, "v1", date(2026, 12, 1))
     assert not ok and "live MdAPE" in detail
+    # the served price (as `dn score` writes it) is the champion side when present
+    rows[0].update(served_pred_price_vnd=105.0, challenger_version="v1")
+    write_jsonl_gz(tmp_path / "dt=2026-12-02" / "part.jsonl.gz", rows)
+    rows[0]["challenger_pred_price_vnd"] = 102.0
+    write_jsonl_gz(tmp_path / "dt=2026-12-02" / "part.jsonl.gz", rows)
+    assert modelcli.live_shadow_check(tmp_path, "v1", date(2026, 12, 1))[0]
+    assert modelcli.live_shadow_check(tmp_path, "other", date(2026, 12, 1))[0]  # other version
 
 
 def test_cli_commands(tmp_path: Path, capsys: Any) -> None:
@@ -178,3 +185,79 @@ def test_load_champion_none_without_registry_or_model_file(tmp_path: Path) -> No
     _make_version(tmp_path, "v1")  # meta only, no model.joblib
     registry.promote(tmp_path, "v1")
     assert champion.load_champion(tmp_path) is None
+
+
+def _served_fixture(
+    n: int = 40, challenger_err: float = 0.05
+) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Silver docs (one day of 60 older houses, then n later ones) and matching gate rows."""
+    from dnprice.rag.store import ListingDoc
+
+    def doc(lid: str, area: float, day: str) -> ListingDoc:
+        return ListingDoc(
+            listing_id=lid, title=lid, ward="Hải Châu", street=None, property_type="house",
+            price_vnd=area * 1e8, area_m2=area, price_per_m2_vnd=1e8, bedrooms=None,
+            floors=None, road_width_m=None, legal_status=None, source_urls=(),
+            first_seen_at=f"{day}T00:00:00+00:00", description_excerpt="", search_text=lid,
+        )  # fmt: skip
+
+    old = [doc(f"o{i}", 50.0 + i, "2026-11-01") for i in range(60)]
+    new = [doc(f"n{i}", 60.0 + i, "2026-12-01") for i in range(n)]
+    rows = []
+    for d in new:
+        y = d.price_vnd * 1.3  # the ask is 30% above what comparables say
+        p = y * (1 + challenger_err)
+        rows.append(
+            {
+                "listing_id": d.listing_id, "property_type": "house", "y_true": y,
+                "challenger_pred": p, "low": p * 0.7, "high": p * 1.3,
+                "champion_pred": None, "baseline_pred": y * 1.5,
+            }
+        )  # fmt: skip
+    return old + new, rows
+
+
+def test_served_comparables_predictions_are_out_of_time() -> None:
+    from dnprice.lifecycle.served import comparables_predictions
+
+    docs, rows = _served_fixture()
+    preds = comparables_predictions(rows, docs)
+    assert set(preds) == {r["listing_id"] for r in rows}  # all priced from the older pool
+
+
+def test_gate_beats_served_pass_fail_and_skip() -> None:
+    docs, rows = _served_fixture()
+    from dnprice.lifecycle.served import comparables_predictions
+
+    served = comparables_predictions(rows, docs)
+    d = gate.evaluate(rows, served=served)
+    check = next(c for c in d["checks"] if c["name"] == "beats_served")
+    assert check["passed"] and d["evidence"]["served"]["n_matched"] == 40
+    worse = [{**r, "challenger_pred": r["y_true"] * 3} for r in rows]
+    d = gate.evaluate(worse, served=served)
+    assert not next(c for c in d["checks"] if c["name"] == "beats_served")["passed"]
+    assert not d["passed"]
+    d = gate.evaluate(rows, served=None)  # no Silver: skipped, not failed
+    assert all(c["name"] != "beats_served" for c in d["checks"])
+    assert "skipped" in gate.format_decision("v1", d)
+    few = {k: served[k] for k in list(served)[:5]}
+    assert "only 5 rows" in gate.evaluate(rows, served=few)["evidence"]["served"]["warning"]
+    champ = [{**r, "champion_pred": r["baseline_pred"]} for r in rows]
+    assert gate.evaluate(champ, served=served)["evidence"]["served"] is None
+
+
+def test_run_gate_reads_silver(tmp_path: Path, capsys: Any) -> None:
+    docs, rows = _served_fixture()
+    _make_version(tmp_path, "v1", rows)
+    silver = tmp_path / "silver"
+    silver.mkdir()
+    import dnprice.lifecycle.served as served_mod
+
+    served_mod.build_documents = lambda _p: docs  # type: ignore[assignment]
+    try:
+        modelcli.run_gate(tmp_path, "v1", None, date(2026, 12, 14), silver)
+    finally:
+        from dnprice.rag.store import build_documents
+
+        served_mod.build_documents = build_documents  # type: ignore[assignment]
+    assert "beats_served" in capsys.readouterr().out
