@@ -10,7 +10,7 @@
 
 ## Current status and next steps (start here)
 
-**For any agent picking up this work.** Last updated 2026-12-14. Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
+**For any agent picking up this work.** Last updated 2026-12-14 (evening). Follow `.claude/CLAUDE.md`, and update this section when a step is finished.
 
 **The owner's current goal is to finish the codebase first.** Since 2026-11-22 the daily crawl (21:00) and the nightly Drive backup (23:30) run on `systemd` user timers (`docs/later.md`). Do not set up accounts unless the owner asks. Training runs in Google Colab, or on the laptop while the data is small (owner, 2026-12-14: a fit takes seconds and under 1 GB RAM; §3.5).
 
@@ -64,7 +64,7 @@
 1. Keep the daily crawl healthy: 2026-12-09 missed, 12-10 and 12-12 had no network at 21:00 (DNS failure), 12-13 Mogi failed on SSL and Silver failed because the disk was full (now 34 GB free; Docker images use ~16 GB, 8 GB reclaimable). Check `dn crawl-health` and the "Vận hành" tab daily
 2. Retrain after a few more weeks of crawl (`python -m dnprice.ml.fit` on the laptop or in Colab, then `dn gate`; first promotions need `dn promote --approve`). First run 2026-12-14 (#007): the GBM failed the gate and lost to comparables (0.345 vs 0.330). `dn gate` also checks `beats_served` against the comparables estimator (2026-12-14)
 3. ~~Live interval bounds and shadow predictions in `dn score`~~ done 2026-12-14: score rows carry the served estimator's price, its interval and level, and the shadow challenger's price; the monitor judges coverage against each row's level
-4. Try the advisor's LLM mode with a key, checked against the golden questions
+4. Advisor LLM mode, tried 2026-12-14 with the owner's key: `gemini-3.8-flash` and `3.7-flash` returned 503 (overloaded), `gemini-3.5-flash-lite` answered 11 golden questions in ~4 s each with valid citations and no wrong ward or type, then the key hit its quota (429). The advisor now falls back to 3.5-flash-lite and then offline (PR #62). Still to do: finish the 44 golden questions when quota allows; before putting the key on the public demo, set a spending cap and `DNPRICE_RAG_MODEL=gemini-3.5-flash-lite`
 5. ~~Street table~~ done 2026-12-14 on the laptop (`docs/geocoding.md`): 81% of listings with a street geocoded, `h3` as the `geo` extra. Still open: the scope-polygon audit once ward polygons exist, and using lat/lon in `/predict` and the model
 6. Switch scheduling from the systemd timer to Airflow (`docs/runbook.md`), and enable the healthchecks.io heartbeat once the owner has the ping URL (`docs/later.md`)
 7. Let the daily crawl run so walk-forward validation and the history-based audits become possible, then the O1–O4 experiments (§6.4)
