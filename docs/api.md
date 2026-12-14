@@ -53,7 +53,7 @@ Used by the `Dockerfile` and `fly.toml` (see `docs/deploy.md`):
 
 ### `GET /ops/summary`
 
-Read-only data for the web "Vận hành" view. Paths come from env vars, with defaults under `data/`: `DNPRICE_SCORES` (`data/scores`), `DNPRICE_MONITOR` (`data/monitor`), `DNPRICE_MODELS_DIR` (`data/models`, same as the `dn` model commands), `DNPRICE_LOGS` (`data/logs`), `DNPRICE_BRONZE` (`data/bronze`); Silver is the one `dn serve` loaded. Everything is optional: missing folders give empty values, not errors. Error fields are fractions (0.22 = 22%).
+Read-only data for the web "Vận hành" view. Not served when `DNPRICE_PUBLIC=1` (404), and the public web build (`VITE_PUBLIC=1`, set in the Dockerfile) has no such tab: the image has no crawl logs or monitor files, so it would only show false alarms. Paths come from env vars, with defaults under `data/`: `DNPRICE_SCORES` (`data/scores`), `DNPRICE_MONITOR` (`data/monitor`), `DNPRICE_MODELS_DIR` (`data/models`, same as the `dn` model commands), `DNPRICE_LOGS` (`data/logs`), `DNPRICE_BRONZE` (`data/bronze`); Silver is the one `dn serve` loaded. Everything is optional: missing folders give empty values, not errors. Error fields are fractions (0.22 = 22%).
 
 ```json
 {

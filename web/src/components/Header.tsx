@@ -5,11 +5,14 @@ import "./Header.css";
 
 export type Tab = "predict" | "market" | "listings" | "ops";
 
+// The ops tab shows crawl logs and monitor files that the public image does not have.
+const PUBLIC_BUILD = import.meta.env.VITE_PUBLIC === "1";
+
 const TABS: { id: Tab; label: string }[] = [
   { id: "predict", label: "Định giá" },
   { id: "market", label: "Thị trường" },
   { id: "listings", label: "Tin rao mới" },
-  { id: "ops", label: "Vận hành" },
+  ...(PUBLIC_BUILD ? [] : [{ id: "ops" as const, label: "Vận hành" }]),
 ];
 
 interface Props {

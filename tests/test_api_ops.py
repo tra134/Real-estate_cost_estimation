@@ -68,3 +68,8 @@ def test_summary_with_scores_monitor_and_champion(
     assert last["rolling"]["n"] == 50
     assert body["monitor"]["ds"] == "2026-12-10"
     assert body["monitor"]["retrain_requested"] is True  # 0.30 rolling > 0.18 * 1.15
+
+
+def test_public_build_has_no_ops_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DNPRICE_PUBLIC", "1")
+    assert _client(tmp_path, monkeypatch).get("/ops/summary").status_code == 404
